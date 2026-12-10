@@ -1,50 +1,30 @@
+The customer says their card was charged twice for $48 and asks for a refund. A polished answer that says “refund approved” can still skip the important question: do payment records show two settled charges? For multi-step work, make intermediate results checkable instead of asking the model to reveal a private reasoning trace.
 
-Your prompt looks solid until one exception and two totals land in the same input. Then the model jumps to a verdict, skips the arithmetic, and hands you a polished wrong answer.
+## Decompose the task into evidence
 
-Chain-of-thought earns its keep in that exact situation. In [Wei et al. 2022](https://arxiv.org/abs/2201.11903), the gain came from few-shot examples that included intermediate reasoning, which improved arithmetic, commonsense, and symbolic tasks when the model had to make several linked steps.
+The chain-of-thought research by [Wei et al.](https://arxiv.org/abs/2201.11903) studied examples that show intermediate steps and found improvements on some tasks that require linked reasoning. That research does not mean every application should request a model’s full hidden reasoning. Long explanations can be hard to verify, expose irrelevant sensitive details, and still contain mistakes. A concise evidence field or a sequence of typed artifacts is easier to inspect.
 
-In 2026, visible chain-of-thought is not the default. OpenAI's [reasoning guide](https://platform.openai.com/docs/guides/reasoning) says reasoning models already spend internal reasoning tokens, exposes effort controls such as `low` to `xhigh`, and defaults `gpt-5.5` to `medium`. Anthropic's [overview](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) makes the same practical point from another angle: define success criteria and evals before tuning wording, because latency and cost are often a model-choice problem before they are a prompt problem.
+For the ticket, split the job into stages. First, extract what the customer reports: two charges, $48 each, refund requested. Preserve a short quote or source span for each claim. Next, let application code query the payment processor and compare settled transactions for the order. Finally, draft a short response from the verified result, or send an unresolved case to a person. The intermediate extraction is a claim to check—not a conclusion that a refund is due.
 
-So I start with short, inspectable reasoning, not a diary. OpenAI's [prompt guide](https://platform.openai.com/docs/guides/prompt-engineering) also reminds you that Responses output can contain reasoning-related items in addition to text. That is one more reason to keep the customer-facing answer clean, validate the final result in code, and avoid dumping long traces into logs unless you truly need them.
+A prompt can ask for a compact artifact rather than hidden thought:
 
-When I need a reasoning trace that a human can review quickly, I use a prompt like this:
-
-```ts
-import OpenAI from 'openai';
-
-const client = new OpenAI();
-
-async function checkInvoice(invoiceText: string) {
-  return client.responses.create({
-    model: 'gpt-5.5', // reasoning model for multi-step checks
-    reasoning: { effort: 'low' }, // raise only if evals show a real gain
-    input: [
-      {
-        role: 'user',
-        content: `
-You are validating invoice totals.
-
-Steps:
-1. Extract quantities, unit prices, discounts, subtotal, tax, and total.
-2. Verify the math.
-3. If a required value is missing, return "missing_data".
-
-Return JSON with:
-- evidence: up to 3 short bullets
-- verdict: "valid" | "invalid" | "missing_data"
-- correctedTotal: number | null
-
-Invoice:
-"""${invoiceText}"""
-        `,
-      },
-    ],
-  });
-}
+```text
+Extract only facts stated in the ticket.
+Return JSON with reported_charge_count, reported_amounts,
+refund_requested, evidence_quote, and unknowns.
+Do not decide whether a refund is authorized.
 ```
 
-What makes this work is not the phrase "think step by step". It is the structure. The model gathers evidence before judging, the reasoning trace is capped, and your app still owns the final check. That keeps token spend and rate-limit pressure lower than a full scratchpad, while leaving enough trail to debug the failures that actually matter.
+The expected output might identify two reported amounts of 48 and quote the customer’s message. Your code can then test whether the record has two settled charges, calculate any eligible amount, and enforce policy. Those steps are independently checkable; the model’s explanation is not a substitute for them.
 
-If you truly need raw reasoning for debugging, Anthropic's [extended thinking](https://docs.anthropic.com/en/docs/build-with-claude/extended-thinking) can return `thinking` blocks, and its latest Claude docs recommend adaptive thinking on newer models while manual `budget_tokens` modes are deprecated or rejected on some versions. Use that sparingly, and never as the only guardrail.
+## Use model reasoning controls deliberately
 
-Use chain-of-thought when the task fails because of a missing intermediate step you can inspect. Skip it for classification, retrieval, or any flow where code can verify the answer cheaply. If three short evidence bullets are not enough, fix the task design before you ask for a novel.
+Reasoning-capable models may perform internal reasoning without exposing it. OpenAI’s [reasoning guide](https://platform.openai.com/docs/guides/reasoning) describes effort controls, while Anthropic’s [prompt-engineering overview](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) emphasizes success criteria and evaluations. Start with a clear task and measure whether an effort setting improves the relevant cases; higher effort can add cost and latency, not factual guarantees. For arithmetic or policy checks that code can verify cheaply, use code.
+
+If a reviewer needs to understand a decision, provide the source facts, the rule applied, and the outcome—not a raw scratchpad. Keep customer-facing text separate from internal artifacts, limit what you log, and never rely on hidden or visible reasoning as the only guardrail. If a staged result is missing evidence or conflicts with the system of record, stop and escalate rather than asking for a longer explanation.
+
+## Key takeaways
+
+- Break multi-step work into small artifacts that can be compared with the source or checked in code.
+- Ask for concise evidence and unknowns, not private chain-of-thought.
+- A convincing explanation is not verification; use authoritative records for consequential decisions.

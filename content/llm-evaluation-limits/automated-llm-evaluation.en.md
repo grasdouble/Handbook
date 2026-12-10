@@ -1,48 +1,25 @@
+When a support assistant handles thousands of tickets, reviewing every reply by hand is not practical. Automation can replay cases and catch regressions quickly, but only if each check measures a defined requirement. A green score is not a neutral verdict: the data, rubric, and judge model all shape it.
 
-The release gate is green, the diff is small, and support tickets still spike after deploy. That usually means the eval stack measured something easy instead of something important. Automated eval earns its keep only when volume is high and the setup is honest about bias, drift, and cost. If this still feels annoyingly slippery, that is normal. Judge models are useful, but they are part of the system, not neutral referees.
+## Use the right check for each requirement
 
-When I need to explain the pipeline to a team, I draw the flow before I argue about metrics:
+Start with a frozen set of representative inputs and expected outcomes. Run deterministic checks first for properties with an observable answer: does the output parse as the required JSON, include the ticket ID, avoid calling an unavailable tool, and preserve a required field? These checks are fast and repeatable. They cannot decide whether a summary is tactful or helpful.
 
-```mermaid
-flowchart TD
-  A[Generate outputs on eval set] --> B[Run deterministic checks]
-  B --> C[Judge with a rubric]
-  C --> D[Pairwise A-B then B-A, reduce position bias]
-  D --> E[Replay frozen and fresh cases]
-  E --> F{Release gate}
-  F -->|Pass| G[Ship]
-  F -->|Fail| H[Fix prompt, model, or data]
-```
+For open-ended quality, use a written rubric and a model judge only for the dimensions it can assess consistently. [G-Eval](https://arxiv.org/abs/2303.16634) describes rubric-guided LLM evaluation; [OpenAI Evals](https://developers.openai.com/api/docs/guides/evals) and [graders](https://platform.openai.com/docs/guides/graders) distinguish test setup and grader types, including exact checks, similarity, model scoring, and code execution. A judge prompt should name the evidence it may use, define what counts as a failure, and require a concise reason tied to the output—not a generic quality score.
 
-Each node answers a different failure mode, so the safest stack is layered on purpose.
+## Look for judge bias, not just judge agreement
 
-## Old metrics break first
+An LLM judge may reward a longer response, favor one answer position, or prefer outputs that resemble its own style. [MT-Bench](https://arxiv.org/abs/2306.05685) documented position, verbosity, and self-enhancement biases. For two candidate summaries, compare A against B and then reverse their order; a preference that flips with position is not a stable signal. Check judge decisions against examples with known outcomes and inspect false passes as well as false failures. Agreement with a judge is not ground truth.
 
-Before you add a judge, admit what failed before it. [G-Eval](https://arxiv.org/abs/2303.16634) opens by calling out how weakly BLEU and ROUGE track human judgment on open-ended generation, which is exactly why I would not use one lexical score as a release gate for modern assistants. The safer starting point is a replayable dataset plus deterministic checks. [OpenAI Evals](https://developers.openai.com/api/docs/guides/evals) models that explicitly with a `data_source_config` and `testing_criteria`, and [OpenAI graders](https://platform.openai.com/docs/guides/graders) split the hard checks into string checks, text similarity, score-model graders, and Python execution. My default is boring on purpose: schema, exact strings, and tool-call validation first, then subjective grading only for what rules cannot see.
+For a retrieval-based support assistant, keep retrieval and answer quality separate. [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) offers measures such as context precision and recall alongside response relevance and faithfulness. If the return policy was never retrieved, improving the generated wording will not fix the retrieval failure. A single blended score hides which component needs work.
 
-## Judge models need rubrics, not vibes
+## Gate releases with comparisons and audits
 
-Hard checks stop cheap failures, but they cannot tell you whether an answer was actually useful. That is where a rubric earns its keep. G-Eval is still the clearest reminder that chain-of-thought plus form-filling criteria beat judge intuition alone. Then comes the annoying part: [MT-Bench](https://arxiv.org/abs/2306.05685) found position bias, verbosity bias, and self-enhancement bias in LLM judges even when agreement with humans was reasonably strong. So I prefer pairwise A-B and B-A with a written reason over neat 1-to-5 scales almost every time. Pairwise costs more, yes, but fake precision costs more in production.
+Compare each change with a named baseline and inspect regressions case by case. [Braintrust’s experiment comparison](https://www.braintrust.dev/docs/evaluate/compare-experiments) illustrates this useful pattern. Keep a fresh sample as well as frozen cases: repeated tests are reproducible, while new cases can expose drift or overfitting to the suite. When the judge, model, rubric, or retrieval index changes, rerun calibration; scores from different setups may not be comparable.
 
-## RAG is where single scores hide the bug
+Finally, send a small, deliberately selected slice—wins, losses, close calls, and high-impact cases—to human review. [Braintrust’s human review guide](https://www.braintrust.dev/docs/annotate/human-review) describes using that feedback to validate scorers and find missed cases. Track disagreement, latency, and judge cost alongside task results. If a metric cannot be explained or repeatedly disagrees with audited examples, do not put it alone on the release gate.
 
-Once a judge exists, teams get tempted to collapse everything into one number. That is where debugging gets expensive. [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) keeps retrieval and answer quality separate with metrics such as context precision, context recall, response relevancy, and faithfulness. I would keep retrieval metrics and answer metrics side by side in the same review, because a fluent answer with bad evidence and a clumsy answer with perfect evidence need very different fixes.
+## Key takeaways
 
-## Release gates need a baseline and an audit lane
-
-Even a good suite rots. Prompts move, judge models change, datasets go stale, and teams quietly learn how to please the metric. [Braintrust compare](https://www.braintrust.dev/docs/evaluate/compare-experiments) is useful here because it treats experiments as baseline comparisons and highlights regressions per test case, which is the pattern I would copy in any stack. Then keep a second lane for people. [Braintrust review](https://www.braintrust.dev/docs/annotate/human-review) is explicit that human feedback builds ground truth, validates automated scorers, and surfaces edge cases the scorer missed. My production rule is simple: let automation score everything, let humans re-check a sample of wins, losses, and close calls, and watch judge latency and spend as first-class release metrics.
-
-If I need to defend the setup in one screen, I use a table like this:
-
-| Layer                     | What I trust it for                                           | Why I keep it                             | Where it fails                   |
-| ------------------------- | ------------------------------------------------------------- | ----------------------------------------- | -------------------------------- |
-| Deterministic checks      | Hard requirements such as schema, exact strings, and tool use | Cheap, replayable, and easy to gate in CI | Blind to usefulness and nuance   |
-| Rubric-based judge        | Subjective quality with explicit criteria                     | Auditable if the rubric is clear          | A vague rubric gives fake rigor  |
-| Pairwise judge            | Choosing between two candidate outputs                        | Less fake precision than scalar scoring   | More judge calls and more cost   |
-| Split RAG metrics         | Separating retrieval bugs from answer bugs                    | Tells you which subsystem moved           | More dashboards to maintain      |
-| Baseline regression suite | Catching what got worse before release                        | Makes regressions visible per case        | Stale datasets quietly weaken it |
-| Human audit lane          | Calibrating the judge and finding blind spots                 | Keeps automation honest                   | Slow and expensive if overused   |
-
-## Decision rule
-
-Put only replayable, well-explained metrics on the SLA path. If humans keep disagreeing with the judge on your audit slice, or if one score cannot tell you which failure mode moved, that metric is not ready to guard a release.
+- Automate clear, repeatable requirements; use rubric judges only for scoped quality questions.
+- Test order, verbosity, and self-preference bias instead of assuming a judge is neutral.
+- Compare against a baseline, separate failure modes, and audit cases the score may miss.

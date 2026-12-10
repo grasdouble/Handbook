@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
-import { languageSegment } from '../../site.mjs';
 import type { Difficulty, Guide, Language } from '../library';
+import { LessonLink } from './LessonLink';
 
 export const guideDifficultyLabels: Record<Language, Record<Difficulty, string>> = {
   fr: { beginner: 'Débutant', intermediate: 'Intermédiaire', advanced: 'Avancé' },
@@ -13,16 +12,19 @@ export function GuideCard({
   catalogId,
   language,
   context,
+  pathId,
 }: {
   guide: Guide;
   catalogId: string;
   language: Language;
   context: ReactNode;
+  pathId?: string;
 }) {
   return (
-    <Link
-      to="/{-$lang}/$catalogId/$guideId/"
-      params={{ lang: languageSegment(language), catalogId, guideId: guide.id }}
+    <LessonLink
+      lesson={{ catalogId, guide }}
+      language={language}
+      pathId={pathId}
       className="catalog-feature-card guide-card"
     >
       <div className="guide-card-context">{context}</div>
@@ -36,6 +38,6 @@ export function GuideCard({
           <span key={tag}>{tag}</span>
         ))}
       </div>
-    </Link>
+    </LessonLink>
   );
 }

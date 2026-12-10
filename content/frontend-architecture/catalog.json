@@ -4,8 +4,8 @@
     "en": "Front-end Architecture"
   },
   "description": {
-    "fr": "Concevoir des systèmes front-end scalables grâce aux patterns micro-frontend avec React et single-spa",
-    "en": "Design scalable front-end systems using micro-frontend patterns with React and single-spa"
+    "fr": "Choisir et mettre en œuvre une frontière de déploiement avec React et single-spa.",
+    "en": "Choose and implement a deployment boundary with React and single-spa."
   },
   "guides": [
     {
@@ -13,11 +13,11 @@
       "status": "published",
       "fr": {
         "title": "Micro-frontends avec React et single-spa",
-        "description": "Architecturer une application en micro-frontends indépendants avec single-spa, des import maps, des parcels React et des dépendances partagées."
+        "description": "Séparer le déploiement de deux pages avec un shell single-spa et une table d’imports versionnée."
       },
       "en": {
         "title": "Micro-frontends with React and single-spa",
-        "description": "Architect an application into independent micro-frontends with single-spa, import maps, React parcels and shared dependencies."
+        "description": "Deploy two pages independently with a single-spa shell and a versioned import map."
       },
       "difficulty": "advanced",
       "tags": [

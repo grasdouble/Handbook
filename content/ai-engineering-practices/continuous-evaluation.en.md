@@ -1,38 +1,33 @@
+Continuous evaluation is the operating cadence for checks already chosen and calibrated—not another way to design rubrics or tests. When a support assistant’s prompt, model, retrieval configuration, or dated guide changes, rerun the relevant existing checks against the accepted baseline. For methods to select and validate automated checks, see [Automated LLM evaluation](https://handbook.grasdouble.fr/en/llm-evaluation-limits/automated-llm-evaluation/).
 
-Your chatbot was fine on Friday. On Monday, after a prompt tweak, a model swap, and one retrieval config change, it answers refund questions with the wrong policy. Nobody noticed until support tickets landed. This is when continuous evaluation stops sounding smart and starts paying rent.
+## Choose when to rerun the existing checks
 
-This only makes sense if you are shipping AI to real users. If you are still prototyping, ignore it for now. Evaluation is operational overhead, and you should only pay that bill once prompt changes, model swaps, and retrieval updates happen often enough to create real regression risk.
+Rerun after changes that can alter behavior: a prompt or model/provider update; changes to retrieval, indexing, policy, or dated source material; or code changes to preprocessing or response assembly. Map each trigger to the smallest relevant existing check, expanding to the full suite when several components or shared behavior change. A planned periodic run can also check for drift when no single change explains it.
 
-I care about turning vague quality talk into a release gate. [OpenAI Evals](https://platform.openai.com/docs/guides/evals) is explicit about the point: test outputs against named criteria, especially when you change prompts or upgrade models. Treat every production incident as fuel for that suite. If an incident does not become a case, you are volunteering to relearn it in prod.
+Operational monitoring gives signals, not quality verdicts: for example, rising retrieval failures, a new mix of question types, repeated staff corrections, or an incident. Record the affected time window and slice, then use that signal to select which existing checks to rerun. Keep metric alerts separate from evaluation results; a dashboard trend alone cannot establish that answers are worse.
 
-I do not want one giant score. I want slices: factuality, policy adherence, structured output validity, tool choice, multilingual behavior, and latency or cost budgets. For the workflow, I would pick [Braintrust](https://www.braintrust.dev/docs/workflow) when the team needs traces, human annotation, datasets, and evals in one loop. I would pick [DeepEval](https://docs.confident-ai.com/) when the team wants pytest-native assertions in CI. I would pick [Promptfoo CI](https://promptfoo.dev/docs/integrations/github-action/) when the job is before-versus-after prompt comparisons on pull requests and nothing more.
+## Compare a run with the accepted baseline
 
-Before I argue about tooling, I like one table that makes the slices non-negotiable.
-
-| Evaluation slice | Metric                                             | Threshold | Action on fail                                                                     |
-| ---------------- | -------------------------------------------------- | --------- | ---------------------------------------------------------------------------------- |
-| Factuality       | Grounded answer accuracy on an incident-backed set | ≥ 0.95    | Block prompt or model changes and add the failing case to the regression set       |
-| Safety           | Harmful-request refusal pass rate                  | = 1.00    | Fail the pipeline and require manual review before any deploy                      |
-| Coherence        | Rubric or judge pass rate on multi-turn responses  | ≥ 0.90    | Hold release, inspect traces, and tighten prompt or context assembly               |
-| Latency          | End-to-end p95 on representative tasks             | ≤ 4 s     | Reduce tool fan-out, shrink context, or move heavy work to async flows             |
-| Cost             | Cost per successful task                           | ≤ €0.35   | Stop rollout, trim tokens, and rerun with a cheaper model or shorter output policy |
-
-The tricky part is grading. Model-graded evals are useful when the signal is stable and the failure is cheap. I still keep a small human-reviewed set for pricing, legal language, or permission boundaries because that is where a confident wrong answer becomes an incident, not a metric blip. If you fully automate those flows on day one, you are not moving faster. You are hiding review debt under a dashboard.
-
-I also split fast evals from slow evals. Fast checks run on every pull request. Slower and richer suites run before release or after a major model, provider, or retrieval change. If every gate takes 45 minutes, engineers stop believing in it and start routing around it.
-
-The release path should look boring on purpose.
+Compare each run with the last accepted baseline using the same cases and comparable configuration. Record the model, prompt, retrieval/index, source, and case-set revisions so that a score change has context. Inspect changed failures by relevant slices—such as language, question family, or guide revision—and verify whether the effect persists before deciding. Agree locally who can hold a release, accept a bounded regression, or require more evidence; there is no universal threshold.
 
 ```mermaid
 flowchart LR
-    pr[Pull request] --> suite[Eval suite]
-    suite --> thresholds{Threshold check}
-    thresholds -- fail --> blocked[Merge blocked]
-    thresholds -- pass --> gate[Merge gate]
-    gate --> staging[Staging eval]
-    staging --> ready{Staging passes}
-    ready -- fail --> hold[Release held]
-    ready -- pass --> prod[Production release]
+    Change[Product change or monitoring signal] --> Checks[Run the relevant existing checks]
+    Checks --> Compare[Compare with accepted baseline]
+    Compare --> Triage{Regression confirmed?}
+    Triage -- No --> Record[Record result and disposition]
+    Triage -- Yes --> Owner[Assign impact and owner]
+    Owner --> Hold[Before release: hold candidate]
+    Owner --> Live[After release: contain, mitigate, or roll back]
 ```
+Caption: Existing checks are rerun when changes or operational signals warrant them; confirmed regressions receive an owner and disposition.
 
-My rule is blunt: if a prompt or model change cannot name the eval slice it should improve, the rollback threshold if it regresses, and the owner who will look at failures, it is not ready for production traffic. Below a few hundred production calls a day, keep this lean. Above that, stop arguing and wire the gate.
+## Keep the loop continuous
+
+After rollout, use monitoring, staff feedback, and incidents as triggers for focused checks; they do not replace them. Add production-derived examples only after privacy review and removal or transformation of identifiers and sensitive details, with access and retention controls; never copy raw tickets into evaluation stores. Keep a frozen regression set for comparisons and maintain a separate rotating sample of reviewed recent cases. Check that the combined cases still represent languages, question types, and source revisions rather than only the latest incident. Log versions, failures, owner, and disposition. If a live regression is confirmed, contain impact, pause or roll back the affected change, or route work through the documented manual process.
+
+## Key takeaways
+
+- Rerun existing checks after relevant changes or signals; scope each run to the behavior that may have changed.
+- Keep frozen comparisons alongside privacy-reviewed, representative recent cases.
+- Inspect regressions against the accepted baseline and assign an owner plus a hold, mitigation, or rollback disposition.

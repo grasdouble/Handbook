@@ -1,39 +1,25 @@
+Choosing a model for a support assistant is also choosing where ticket data goes, who maintains the service, and what you can change later. “Open” can mean different things in AI, so decide based on concrete rights and responsibilities—not a label.
 
-You are usually not choosing a philosophy here. You are choosing who gets your data, who sends the invoice, and who gets to make your life harder when the setup changes next month. That is why beginners freeze on this topic. The words sound abstract, but the real choice is about control, speed, and risk.
+## Open weights do not automatically mean open source
 
-## The first problem: “open-source” is blurry in AI
+In traditional software, **open source** has a defined meaning. The [Open Source Initiative’s definition](https://opensource.org/osd) includes access to source code and rights to modify, redistribute, and share derived software. A language model also has learned **weights**: numerical parameters that encode patterns acquired during training. Downloading those weights lets you run a model yourself, but does not by itself provide the training data, complete training recipe, or the same rights to modify and redistribute the work.
 
-If you learned software first, “open-source” has a strict meaning. The [OSI](https://opensource.org/osd) definition requires source code, redistribution rights, and permission to modify and share derived work. AI makes that messier because a useful model is not just code. It also includes training data and **model weights**, meaning the learned numbers that store what the model picked up during training.
+That is why **open-weight** is often the more precise description. For example, [Meta’s Llama 3.1 announcement](https://ai.meta.com/blog/meta-llama-3-1/) offers a downloadable model family; check its license and conditions for your intended use instead of assuming that downloadable means OSI-compliant open source. Licensing can affect commercial use, redistribution, or derivative models.
 
-That is why I prefer the more honest phrase **open-weight** for many AI models. In practice, most teams care about one question first: can we download the weights and run the model ourselves? If yes, we already gain operational control, even when the full training recipe is not public.
+## Compare the real operating boundary
 
-## Why I would start with a proprietary API
+If the assistant handles sensitive tickets, a hosted API sends prompts to a provider’s service. That can be the fastest way to prototype: providers such as [OpenAI](https://platform.openai.com/docs/models) and [Anthropic](https://docs.anthropic.com/en/docs/about-claude/models/overview) manage the model-serving hardware, while you integrate the endpoint and pay according to the provider’s [pricing](https://platform.openai.com/docs/pricing). Check the specific service’s retention, logging, region, and training policies; OpenAI’s [data controls guide](https://platform.openai.com/docs/guides/your-data) is one example of why those details matter. Terms vary by product and account.
 
-An **API** is a remote service your app calls over the network instead of running the model on your own machine. Hosted services such as [OpenAI models](https://platform.openai.com/docs/models) and [Claude models](https://docs.anthropic.com/en/docs/about-claude/models/overview) remove the hardest beginner problem on day one: you do not need a GPU, which is the specialized chip usually used to run modern LLMs efficiently.
+With open weights, you can run inference inside infrastructure you control, pin a model version, and choose where requests and logs are stored. That can help with privacy boundaries and repeatable deployments, but it does not automatically make the system secure or private. Your team takes responsibility for access controls, updates, monitoring, hardware capacity, availability, and quality evaluation. A downloaded model can also have license limits.
 
-They also make the cost model easy to grasp at first. You usually pay per **token**, meaning small chunks of text, as shown on [OpenAI pricing](https://platform.openai.com/docs/pricing). For a prototype, I would usually pick this path. You learn faster with one API key than with drivers, memory limits, and deployment headaches.
+Compare total cost, not just API price against “free weights.” Hosted use has low setup effort and a usage bill that changes with volume. Self-hosting adds hardware or cloud capacity, engineering, maintenance, and the cost of unused capacity; it may become worthwhile at sustained volume or when control is a firm requirement. Benchmark both options on the same support cases and include latency, failure recovery, and review burden.
 
-## When I would switch to open-weight models
+## Choose for a named requirement
 
-That convenience stops feeling cheap once the project becomes real. Even with solid provider policies, your prompts still travel to somebody else’s servers. OpenAI says API data is not used to train models by default, but customer content can still appear in abuse-monitoring logs and be retained for up to 30 days unless you qualify for stricter controls in the [data guide](https://platform.openai.com/docs/guides/your-data).
+Start with a hosted API when speed and a managed service matter most and the provider’s data terms fit your use. Consider open weights when you can name a need—such as an approved private deployment, a pinned version, or sustained workload economics—and can fund its operation. Before adopting any model, verify its license, data boundary, and quality on your own cases. “Open source” and “proprietary” are not substitutes for that check.
 
-This is the moment when open-weight models become attractive. Meta says [Llama 3.1](https://ai.meta.com/blog/meta-llama-3-1/) is available for download and reports competitive performance against leading closed models on many evaluations. If your team cares about privacy, repeatability, or keeping the exact same model version for months, that control matters more than raw convenience.
+## Key takeaways
 
-There is a catch, and beginners should hear it plainly: open-weight does not mean free or easy. You still need enough hardware, enough engineering time, and enough patience to monitor quality. I would not self-host just to feel independent. I would self-host only when privacy rules, repeatability needs, or a growing API bill make the extra work cheaper than the dependency.
-
-Here is the quick comparison I would actually use before picking a side:
-
-| Dimension              | Open-weight model                                                     | Proprietary API                                                                |
-| ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Upfront effort         | I need hardware, serving, and monitoring from day one                 | I get an endpoint, an API key, and a working prototype fast                    |
-| Cost shape             | More fixed infrastructure cost, which can pay off at sustained volume | Low setup cost, but the bill grows with every prompt and response              |
-| Privacy boundary       | Prompts, logs, and model traffic can stay inside my own perimeter     | I depend on the provider's retention, logging, and regional controls           |
-| Model control          | I can pin a version, tune inference, and sometimes fine-tune deeply   | I get limited knobs and must accept provider-side changes                      |
-| Deployment options     | Cloud, on-prem, or even offline if my hardware can handle it          | Internet access and provider availability are part of the deal                 |
-| Maintenance burden     | My team owns uptime, patches, regressions, and evals                  | The vendor runs the model, but I still own prompt quality and integration bugs |
-| Quality ceiling        | Varies a lot by model choice and infrastructure budget                | Easiest path to frontier models and strong default performance                 |
-| I would choose it when | Privacy, repeatability, or heavy usage matters more than convenience  | Speed, simplicity, and fast learning matter more than control                  |
-
-## My rule
-
-My default choice is simple: for learning, demos, and the first version of a product, start with a proprietary API. Switch only when one of three things becomes true: your data should not leave your boundary, you must pin one model version for repeatable behavior, or your monthly usage is high enough that renting hardware is easier to justify than paying per token. If you cannot name that threshold yet, stay hosted for now.
+- Downloadable weights are not the same as source code, training data, or OSI open-source rights.
+- Hosted APIs reduce operations; self-hosting increases control but transfers maintenance and security work to you.
+- Choose based on license, privacy boundary, total cost, and measured task quality.

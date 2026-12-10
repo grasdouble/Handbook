@@ -67,12 +67,12 @@
       "id": "llm-limitations",
       "status": "published",
       "fr": {
-        "title": "Limitations des LLMs",
-        "description": "Comprendre les limites inhérentes aux LLMs : coupure de connaissances, échecs de raisonnement et contraintes de contexte"
+        "title": "Limites des LLM : vérifier le résumé avant de l’envoyer",
+        "description": "Repérer les omissions et affirmations non étayées dans un résumé LLM, puis les vérifier dans le ticket original."
       },
       "en": {
-        "title": "LLM limitations",
-        "description": "Understand the inherent limitations of LLMs: knowledge cutoff, reasoning failures, and context constraints"
+        "title": "LLM Limitations: Verify the Summary Before Sending",
+        "description": "Spot omissions and unsupported claims in an LLM summary, then verify them against the original ticket."
       },
       "difficulty": "beginner",
       "tags": [

@@ -18,7 +18,7 @@ export const Route = createFileRoute('/{-$lang}/$catalogId_/$guideId')({
     data
       ? pageHead(
           language,
-          data.catalog.id + '/' + data.guide.id + '/',
+          `${data.catalogId}/${data.guide.id}/`,
           data.guide.title[language],
           data.guide.description[language],
         )
@@ -28,6 +28,6 @@ export const Route = createFileRoute('/{-$lang}/$catalogId_/$guideId')({
 
 function GuideRoute() {
   const { language } = Route.useRouteContext();
-  const { catalog, guide, markdown } = Route.useLoaderData();
-  return <GuidePage language={language} catalog={catalog} guide={guide} markdown={markdown} />;
+  const { catalogId, guide, markdown } = Route.useLoaderData();
+  return <GuidePage language={language} catalogId={catalogId} guide={guide} markdown={markdown} />;
 }

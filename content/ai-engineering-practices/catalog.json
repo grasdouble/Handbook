@@ -10,19 +10,25 @@
   "guides": [
     {
       "id": "api-vs-local-models",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","ai-engineering"],
       "fr": {
-        "title": "API vs modèles locaux",
-        "description": "Décider entre les APIs de modèles hébergés et les déploiements locaux selon le contrôle, le coût et la confidentialité"
+        "title": "Tester un hébergement : API ou exécution locale",
+        "description": "Comparer les deux options sur le même parcours et vérifier leur comportement sous charge, hors ligne et en cas de panne"
       },
       "en": {
-        "title": "API vs local models",
-        "description": "Decide between hosted model APIs and local deployments based on control, cost, and privacy"
+        "title": "Test a deployment: hosted API or local inference",
+        "description": "Compare both options on the same workflow and test how they behave under load, offline, and when a dependency fails"
       }
     },
     {
       "id": "choosing-a-model",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Choisir un modèle",
         "description": "Comparer et sélectionner le bon modèle LLM en fonction des exigences de performance, coût et latence"
@@ -34,7 +40,10 @@
     },
     {
       "id": "ai-logs",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Logs IA",
         "description": "Instrumenter les applications IA avec une journalisation structurée pour le débogage et l'audit"
@@ -46,7 +55,10 @@
     },
     {
       "id": "agent-traces",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Traces d'agents",
         "description": "Instrumenter les agents IA avec du tracing distribué pour observer leur exécution et déboguer les échecs"
@@ -58,43 +70,55 @@
     },
     {
       "id": "llm-monitoring",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Monitoring LLM",
-        "description": "Surveiller les métriques LLM en production : latence, utilisation de tokens, taux d'erreur et qualité"
+        "description": "Définir des alertes exploitables sur la latence, les erreurs, les délais dépassés et la consommation de tokens"
       },
       "en": {
         "title": "LLM monitoring",
-        "description": "Monitor LLM metrics in production: latency, token usage, error rates, and quality"
+        "description": "Set actionable alerts for latency, errors, timeouts, and token usage"
       }
     },
     {
       "id": "continuous-evaluation",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Évaluation continue",
-        "description": "Surveiller la qualité des modèles en production avec des pipelines d'évaluation continue et la détection de dérives"
+        "description": "Rejouer les contrôles de qualité aux bons déclencheurs et décider quoi faire en cas de régression"
       },
       "en": {
         "title": "Continuous evaluation",
-        "description": "Monitor model quality in production with continuous evaluation pipelines and drift detection"
+        "description": "Rerun quality checks at the right triggers and decide what to do when quality regresses"
       }
     },
     {
       "id": "ai-application-testing",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Tests d'applications IA",
-        "description": "Tester les applications IA avec des tests unitaires déterministes, des assertions probabilistes et l'évaluation sur des jeux de données de référence"
+        "description": "Tester les garanties déterministes de l’application : autorisations, confidentialité, validation et effets de bord"
       },
       "en": {
         "title": "AI application testing",
-        "description": "Test AI applications with deterministic unit tests, probabilistic assertions, and benchmark evaluation"
+        "description": "Test deterministic application guarantees: authorization, privacy, validation, and side effects"
       }
     },
     {
       "id": "ai-engineering",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Ingénierie IA",
         "description": "Comprendre la discipline de l'ingénierie IA : faire le pont entre la recherche ML et le développement logiciel en production"
@@ -106,7 +130,10 @@
     },
     {
       "id": "ai-system-architecture",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-engineering"],
       "fr": {
         "title": "Architecture de système IA",
         "description": "Concevoir des architectures évolutives et maintenables pour les applications alimentées par IA"

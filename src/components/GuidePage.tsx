@@ -6,14 +6,25 @@ import type { Heading, Parent, Root } from 'mdast';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { languageSegment } from '../../site.mjs';
-import { categories, type Catalog, type Guide, type Language } from '../library';
+import {
+  categories,
+  pathsForLesson,
+  prerequisitesForLesson,
+  requireLesson,
+  type Guide,
+  type Language,
+  type LearningPath,
+} from '../library';
 import { HandbookIcon } from './HandbookIcon';
+import { LessonLink } from './LessonLink';
 
 export interface GuidePageProps {
   language: Language;
-  catalog: Catalog;
+  catalogId: string;
   guide: Guide;
   markdown: string;
+  learningPath?: LearningPath;
+  position?: number;
 }
 
 interface HeadingItem {
@@ -102,26 +113,9 @@ const formatGuideMarkdown: Plugin<[], Root> = () => (tree) => {
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
 function readGuide(markdown: string) {
-  const tree = markdownParser.parse(markdown);
-  const headings = applyHeadingMetadata(tree);
-  const summaryIndex = tree.children.findIndex(
-    (node) =>
-      node.type === 'heading' &&
-      ['À retenir', 'Key takeaways'].includes(headingText(node.children)),
-  );
-  const list = summaryIndex === -1 ? undefined : tree.children[summaryIndex + 1];
-  const takeaways =
-    list?.type === 'list' && !list.ordered
-      ? list.children.flatMap(({ children }) =>
-          children.length === 1 && children[0].type === 'paragraph'
-            ? [headingText(children[0].children)]
-            : [],
-        )
-      : [];
   return {
-    headings,
-    takeaways,
-    minutes: Math.max(1, Math.ceil(markdown.trim().split(/\s+/u).length / 220)),
+    headings: applyHeadingMetadata(markdownParser.parse(markdown)),
+    minutes: Math.max(1, Math.ceil(markdown.trim().split(/\s+/u).length / 180)),
   };
 }
 
@@ -205,18 +199,13 @@ const guideLabels = {
     home: 'Accueil',
     breadcrumb: 'Fil d’Ariane',
     contents: 'Dans cette page',
-    published: 'Publié le',
-    updated: 'Mis à jour le',
-    previous: 'Guide précédent',
-    next: 'Guide suivant',
-    pagination: 'Navigation entre les guides',
+    previous: 'Leçon précédente',
+    next: 'Leçon suivante',
+    pagination: 'Navigation entre les leçons',
     diagram: 'Diagramme',
-    topics: 'Thèmes',
-    help: 'Besoin d’aide ?',
-    helpText: 'Une question ou une suggestion ? Signalez-la sur GitHub.',
-    github: 'Ouvrir une issue',
-    takeaways: 'À retenir',
-    related: 'Pages liées',
+    paths: 'Parcours qui incluent cette leçon',
+    prerequisites: 'Prérequis conseillés',
+    position: (step: number, total: number) => `Leçon ${step} sur ${total}`,
     reading: 'min de lecture',
     difficulty: { beginner: 'Fondamentaux', intermediate: 'Intermédiaire', advanced: 'Avancé' },
   },
@@ -224,46 +213,40 @@ const guideLabels = {
     home: 'Home',
     breadcrumb: 'Breadcrumb',
     contents: 'On this page',
-    published: 'Published',
-    updated: 'Updated',
-    previous: 'Previous guide',
-    next: 'Next guide',
-    pagination: 'Guide navigation',
+    previous: 'Previous lesson',
+    next: 'Next lesson',
+    pagination: 'Lesson navigation',
     diagram: 'Diagram',
-    topics: 'Topics',
-    help: 'Need help?',
-    helpText: 'Have a question or suggestion? Let us know on GitHub.',
-    github: 'Open an issue',
-    takeaways: 'Key takeaways',
-    related: 'Related pages',
+    paths: 'Learning paths that include this lesson',
+    prerequisites: 'Suggested prerequisites',
+    position: (step: number, total: number) => `Lesson ${step} of ${total}`,
     reading: 'min read',
     difficulty: { beginner: 'Fundamentals', intermediate: 'Intermediate', advanced: 'Advanced' },
   },
 };
 
-export function GuidePage({ language, catalog, guide, markdown }: GuidePageProps) {
+export function GuidePage({
+  language,
+  catalogId,
+  guide,
+  markdown,
+  learningPath,
+  position = 0,
+}: GuidePageProps) {
   const strings = guideLabels[language];
-  const { headings, takeaways, minutes } = useMemo(() => readGuide(markdown), [markdown]);
+  const { headings, minutes } = useMemo(() => readGuide(markdown), [markdown]);
   const [currentHeading, setCurrentHeading] = useState<string>();
   const activeHeading = headings.some(({ id }) => id === currentHeading)
     ? currentHeading
     : headings[0]?.id;
-  const category = categories.find(({ catalogs }) => catalogs.some(({ id }) => id === catalog.id));
-  const guideIndex = catalog.guides.findIndex(({ id }) => id === guide.id);
-  const previous = catalog.guides[guideIndex - 1];
-  const next = catalog.guides[guideIndex + 1];
-  const related = catalog.guides.slice(guideIndex + 1, guideIndex + 4);
-  if (related.length < 3) {
-    related.push(
-      ...catalog.guides.slice(Math.max(0, guideIndex - (3 - related.length)), guideIndex).reverse(),
-    );
-  }
-  const updated = guide.updatedAt === guide.publishedAt ? undefined : guide.updatedAt;
-  const date = updated ?? guide.publishedAt;
-  const dateLabel = new Intl.DateTimeFormat(language, {
-    dateStyle: 'medium',
-    timeZone: 'UTC',
-  }).format(new Date(date));
+  const reference = `${catalogId}/${guide.id}`;
+  const category = learningPath
+    ? categories.find(({ id }) => id === learningPath.topicId)
+    : categories.find(({ catalogs }) => catalogs.some(({ id }) => id === catalogId));
+  const prerequisites = prerequisitesForLesson(reference);
+  const previous = learningPath?.lessons[position - 1];
+  const next = learningPath?.lessons[position + 1];
+  const otherPaths = learningPath ? [] : pathsForLesson(reference);
 
   useEffect(() => {
     const items = headings.flatMap(({ id }) => {
@@ -306,9 +289,6 @@ export function GuidePage({ language, catalog, guide, markdown }: GuidePageProps
       ))}
     </ol>
   );
-  const categoryIcon =
-    category?.id === 'ia-llm' ? 'robot' : category?.id === 'tooling' ? 'wrench' : 'layers';
-
   const lang = languageSegment(language);
   return (
     <div className="guide-reading-layout">
@@ -325,42 +305,53 @@ export function GuidePage({ language, catalog, guide, markdown }: GuidePageProps
               </Link>
             </>
           )}
-          <HandbookIcon name="chevron" />
-          <Link to="/{-$lang}/$catalogId/" params={{ lang, catalogId: catalog.id }}>
-            {catalog.title[language]}
-          </Link>
+          {learningPath && (
+            <>
+              <HandbookIcon name="chevron" />
+              <Link to="/{-$lang}/$catalogId/" params={{ lang, catalogId: learningPath.id }}>
+                {learningPath.title[language]}
+              </Link>
+            </>
+          )}
           <HandbookIcon name="chevron" />
           <span aria-current="page">{guide.title[language]}</span>
         </nav>
         <header className="guide-heading">
           <span className="guide-difficulty">{strings.difficulty[guide.difficulty]}</span>
+          {learningPath && (
+            <span className="lesson-position">
+              {strings.position(position + 1, learningPath.lessons.length)}
+            </span>
+          )}
           <h1>{guide.title[language]}</h1>
           <p>{guide.description[language]}</p>
           <div className="guide-meta">
             <span>
-              <HandbookIcon name="calendar" />
-              {updated ? strings.updated : strings.published}{' '}
-              <time dateTime={date}>{dateLabel}</time>
-            </span>
-            <span>
               <HandbookIcon name="clock" />~ {minutes} {strings.reading}
             </span>
-            {guide.tags.length > 0 && (
-              <span aria-label={strings.topics}>
-                <HandbookIcon name="tag" />
-                {guide.tags.join(', ')}
-              </span>
-            )}
           </div>
         </header>
-        {catalog.id === 'llm-fundamentals' && (
-          <img
-            className="guide-cover"
-            src="/guides/llm-cover.webp"
-            alt=""
-            width="816"
-            height="202"
-          />
+        {prerequisites.length > 0 && (
+          <section
+            className="guide-panel lesson-prerequisites"
+            aria-labelledby="lesson-prerequisites-heading"
+          >
+            <h2 id="lesson-prerequisites-heading">{strings.prerequisites}</h2>
+            <ul>
+              {prerequisites.map((lesson) => {
+                const target = `${lesson.catalogId}/${lesson.guide.id}`;
+                return (
+                  <li key={target}>
+                    <LessonLink
+                      lesson={lesson}
+                      language={language}
+                      pathId={learningPath?.lessons.includes(target) ? learningPath.id : undefined}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
         {headings.length > 0 && (
           <details className="guide-toc guide-toc-mobile">
@@ -369,119 +360,77 @@ export function GuidePage({ language, catalog, guide, markdown }: GuidePageProps
           </details>
         )}
         <GuideArticle markdown={markdown} diagramLabel={strings.diagram} />
-        {(previous || next) && (
+        {learningPath && (previous || next) && (
           <nav className="guide-pagination" aria-label={strings.pagination}>
             {previous && (
-              <Link
-                className="guide-pagination-link"
-                to="/{-$lang}/$catalogId/$guideId/"
-                params={{ lang, catalogId: catalog.id, guideId: previous.id }}
-              >
-                <span>{strings.previous}</span>
-                <strong>{previous.title[language]}</strong>
-              </Link>
+              <LessonNeighbor
+                reference={previous}
+                language={language}
+                pathId={learningPath.id}
+                label={strings.previous}
+              />
             )}
             {next && (
-              <Link
-                className="guide-pagination-link next"
-                to="/{-$lang}/$catalogId/$guideId/"
-                params={{ lang, catalogId: catalog.id, guideId: next.id }}
-              >
-                <span>{strings.next}</span>
-                <strong>{next.title[language]}</strong>
-              </Link>
+              <LessonNeighbor
+                reference={next}
+                language={language}
+                pathId={learningPath.id}
+                label={strings.next}
+                next
+              />
             )}
           </nav>
         )}
+        {otherPaths.length > 0 && (
+          <section className="guide-panel lesson-paths" aria-labelledby="lesson-paths-heading">
+            <h2 id="lesson-paths-heading">{strings.paths}</h2>
+            <ul>
+              {otherPaths.map((path) => (
+                <li key={path.id}>
+                  <LessonLink lesson={{ catalogId, guide }} language={language} pathId={path.id}>
+                    {path.title[language]}
+                  </LessonLink>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
-
-      <aside className="guide-rail">
-        <h2 className="guide-rail-title">
-          <HandbookIcon name={categoryIcon} />
-          {category?.title[language] ?? catalog.title[language]}
-        </h2>
-        <nav
-          className="guide-catalogs"
-          aria-label={category?.title[language] ?? catalog.title[language]}
-        >
-          {(category?.catalogs ?? [catalog]).map((entry) => (
-            <details key={entry.id} open={entry.id === catalog.id}>
-              <summary>
-                <HandbookIcon name="chevron" />
-                {entry.title[language]}
-              </summary>
-              <ul>
-                {entry.guides.map((item) => (
-                  <li key={item.id}>
-                    <Link
-                      to="/{-$lang}/$catalogId/$guideId/"
-                      params={{ lang, catalogId: entry.id, guideId: item.id }}
-                      activeOptions={{ exact: true }}
-                    >
-                      {item.title[language]}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ))}
-        </nav>
-        <section className="guide-panel guide-help">
-          <img src="/guides/help.webp" alt="" width="160" height="128" loading="lazy" />
-          <h2>{strings.help}</h2>
-          <p>{strings.helpText}</p>
-          <a href="https://github.com/grasdouble/Handbook/issues/new">
-            {strings.github}
-            <HandbookIcon name="external" />
-          </a>
-        </section>
-      </aside>
-
-      <aside className="guide-outline">
-        {headings.length > 0 && (
+      {headings.length > 0 && (
+        <aside className="guide-outline">
           <nav className="guide-toc" aria-label={strings.contents}>
             <h2>{strings.contents}</h2>
             {contents}
           </nav>
-        )}
-        {takeaways.length > 0 && (
-          <section className="guide-panel">
-            <h2>
-              <HandbookIcon name="bolt" />
-              {strings.takeaways}
-            </h2>
-            <ul className="guide-checklist">
-              {takeaways.map((takeaway, index) => (
-                <li key={index}>
-                  <HandbookIcon name="check" />
-                  {takeaway}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {related.length > 0 && (
-          <section className="guide-panel guide-outline-links">
-            <h2>
-              <HandbookIcon name="chain" />
-              {strings.related}
-            </h2>
-            <ul>
-              {related.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    to="/{-$lang}/$catalogId/$guideId/"
-                    params={{ lang, catalogId: catalog.id, guideId: item.id }}
-                  >
-                    {item.title[language]}
-                    <HandbookIcon name="arrow" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </aside>
+        </aside>
+      )}
     </div>
+  );
+}
+
+function LessonNeighbor({
+  reference,
+  language,
+  pathId,
+  label,
+  next,
+}: {
+  reference: string;
+  language: Language;
+  pathId: string;
+  label: string;
+  next?: boolean;
+}) {
+  const lesson = requireLesson(reference);
+  return (
+    <LessonLink
+      lesson={lesson}
+      language={language}
+      pathId={pathId}
+      className={next ? 'guide-pagination-link next' : 'guide-pagination-link'}
+    >
+      <span>{label}</span>
+      <strong>{lesson.guide.title[language]}</strong>
+    </LessonLink>
   );
 }

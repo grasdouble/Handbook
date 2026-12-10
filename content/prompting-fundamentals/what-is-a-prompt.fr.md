@@ -1,29 +1,34 @@
 
-Vous avez déjà tapé quelque chose dans ChatGPT, appuyé sur Entrée, puis reçu une réponse si vague que vous ne saviez même pas quoi en faire. Si ça vous arrive souvent, vous n'êtes pas en retard. Les débutants commencent presque toujours par une demande trop courte en espérant que le modèle devinera le reste.
+Imaginez que votre équipe de support reçoive ce message : « Le tableau de bord est clair, mais l'export de mes factures affiche une erreur. » Vous écrivez « Classe ce ticket » et recevez un paragraphe, une catégorie inconnue, ou les deux. Le modèle ne faisait pas exprès de compliquer la tâche : votre demande lui laissait des choix importants à deviner.
 
-Un **prompt**, c'est l'entrée que vous donnez à un **modèle de langage**, c'est-à-dire un système entraîné à produire du texte à partir d'exemples. Pour un débutant, l'idée utile est plus simple que la définition : un prompt est le brief qui dit au modèle quel travail faire. [Le guide OpenAI](https://platform.openai.com/docs/guides/prompt-engineering) recommande d'être explicite sur la tâche, les instructions, le contexte et le format de sortie, et c'est un point de départ bien plus sûr que d'espérer qu'une phrase maligne fera tout le travail.
+Un **prompt** est l'entrée que vous donnez à un modèle de langage, c'est-à-dire au système d'IA qui génère une réponse. Il peut contenir des instructions, des informations à traiter et, quand c'est utile, des exemples du résultat attendu. Voyez-le comme un brief : plus il est clair, moins le modèle doit deviner. Le [guide de prompting d'OpenAI](https://platform.openai.com/docs/guides/prompt-engineering) recommande de préciser la tâche et la réponse souhaitée.
 
-### Un prompt ressemble à un brief, pas à un mot-clé
+## D'une demande floue à un prompt exploitable
 
-Les moteurs de recherche nous ont habitués à taper des fragments comme « idées marketing » ou « explique les API ». Un modèle de chat peut s'en contenter, mais il travaille bien mieux quand vous précisez pour qui la réponse est écrite, quelle longueur vous voulez et sous quelle forme elle doit arriver. [Les stratégies Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies) disent la même chose avec des instructions claires, des contraintes et des exemples. Mon avis, assez ferme sur ce point, est simple : mieux vaut écrire un prompt un peu plus long que miser sur une demande minuscule et floue.
-
-C'est le contraste que je montrerais dès le premier jour.
+« Classe ce ticket » nomme une tâche, mais pas les catégories possibles ni la forme de la réponse. Cette version est plus utile, car elle ajoute ces instructions :
 
 ```text
-Prompt faible :
-Explique ce qu'est une API.
+Classe ce ticket de support comme Bug, Facturation, Question ou Satisfaction.
+Bug = une fonction du produit ne marche pas ; Facturation = un problème de
+paiement ; Question = une demande d'information sans problème signalé ;
+Satisfaction = un avis positif sans demande ni problème.
+Réponds avec un seul label.
 
-Meilleur prompt :
-Explique ce qu'est une API à un développeur web débutant en moins de 120 mots.
-Utilise une analogie du quotidien et termine par une erreur fréquente à éviter.
+Ticket : « Le tableau de bord est clair, mais l'export de mes factures affiche une erreur. »
 ```
 
-La deuxième version marche mieux parce qu'elle enlève une partie des devinettes. Le **contexte**, c'est l'information de fond que le modèle doit utiliser, par exemple le public ou le texte source. Les **contraintes**, ce sont les règles comme la longueur, le ton ou les choses à éviter. Dès que ces éléments deviennent visibles, la qualité grimpe souvent très vite.
+Le ticket est l'**entrée** à classer. Ce n'est pas un exemple résolu : aucune réponse attendue ne lui est associée à l'avance. Le prompt demande un label et limite la forme de la réponse. Dans les prochaines leçons, nous ajouterons des paires d'entrées et de réponses comme exemples, seulement si une instruction seule laisse trop de place à l'interprétation.
 
-### Ce qu'un prompt ne peut pas faire
+## Les éléments d'un brief
 
-C'est la partie qui évite beaucoup de frustration. Un meilleur prompt peut guider le modèle, mais il ne peut pas lui donner un texte source que vous n'avez jamais fourni, ni transformer le mauvais outil en bon outil. [La vue d'ensemble d'Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) rappelle d'ailleurs que tous les problèmes ne se règlent pas avec du prompt engineering, parce qu'il faut parfois choisir un autre modèle, mieux évaluer, ou changer carrément d'outil.
+Un bon prompt précise souvent la **tâche** (ce qu'il faut faire), le **contexte** (les faits ou le public qui comptent), les **contraintes** (les limites comme la longueur ou les règles) et la **sortie** (la forme de la réponse). Inutile de créer quatre rubriques à chaque fois. Donnez les détails qui changeraient une réponse correcte. Si les labels ont un sens précis, définissez-les ; si un collègue doit coller le résultat dans un outil, indiquez le format exact.
 
-C'est aussi pour ça que le prompting paraît bizarre au début. Vous n'écrivez pas du code au sens classique, mais vous guidez quand même un comportement. Si cela vous semble encore flou, tant mieux, presque tout le monde passe par là au départ.
+Les instructions guident le modèle sans garantir une réponse correcte. Un prompt ne peut pas fournir une règle interne, l'historique du ticket ou un texte source que vous n'avez pas donné ; une tâche ambiguë peut aussi admettre plusieurs interprétations raisonnables. La [vue d'ensemble d'Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) rappelle que reformuler le prompt n'est pas toujours la meilleure solution : le modèle ou l'outil peut ne pas convenir.
 
-Ma règle de décision est simple : si deux réécritures soignées ratent encore la cible, arrêtez de polir la phrase et ajoutez de la structure, des exemples, ou un autre outil.
+Essayez le prompt ci-dessus avec le ticket cité. La réponse vérifiable est exactement `Bug`, car le ticket signale qu'une fonction du produit ne marche pas. Si le modèle renvoie une phrase ou un autre label, vérifiez d'abord si les choix autorisés et la règle étaient assez explicites ; ajouter des adjectifs ne suffira pas forcément.
+
+## À retenir
+
+- Un prompt est un brief qui peut contenir des instructions, une entrée à traiter et des exemples facultatifs.
+- Nommez la tâche et la forme de réponse au lieu de laisser le modèle les déduire.
+- Les instructions orientent la réponse ; elles ne fournissent pas les faits manquants et ne garantissent pas la justesse.

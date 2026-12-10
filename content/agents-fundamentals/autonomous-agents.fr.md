@@ -1,36 +1,44 @@
+Cette leçon montre comment borner une boucle d’agent afin qu’elle rassemble des preuves sans acquérir une autorité illimitée. Notre assistant de support peut lire des documents datés sur la connexion et un ticket synthétique, puis rédiger une réponse ; une personne traite toute modification importante d’un compte.
 
-Vous avez donné à un agent le droit de nettoyer des enregistrements obsolètes, et il a vidé la moitié d'une table parce que personne n'avait défini ce qu'obsolète voulait dire. Ce n'est pas un échec amusant de démo. C'est à ça que ressemble l'autonomie non bornée en production.
+## L’autonomie a des limites
 
-La mauvaise question est : « Jusqu'où peut-on rendre cet agent autonome ? » La bonne est : « Quel est le niveau minimal d'autonomie nécessaire, et quel arrêt dur empêche l'agent de dépasser la frontière ? » Les [docs HITL](https://openai.github.io/openai-agents-python/human_in_the_loop/) insistent sur les règles d'approbation au niveau des outils et sur les interruptions pour une raison simple. Si une action peut écrire, supprimer, publier ou envoyer, la frontière doit vivre dans l'exécuteur, pas dans le prompt.
+L’autonomie signifie que le système peut choisir une étape suivante dans le cadre d’une tâche. Cela ne signifie pas que le modèle peut s’accorder de nouveaux droits ou augmenter son propre budget. Commencez par lister les actions permises, comme lire un document approuvé ou consulter le ticket synthétique. N’exposez aucune opération d’écriture, de suppression, de publication ou d’envoi pour cette tâche. Demander au modèle de « faire attention » dans un prompt n’est pas un mécanisme d’application : l’exécuteur doit refuser toute opération hors de la liste autorisée.
 
-J'utilise toujours trois limites : un budget d'actions, un budget de temps, et un seuil d'irréversibilité. Les deux premières contrôlent le coût et la latence. La troisième contrôle le regret. Un agent peut explorer, résumer et proposer beaucoup plus librement qu'il ne peut modifier un état durable.
+Fixez des limites distinctes pour le nombre d’actions et la durée. Définissez aussi les conditions d’arrêt : les preuves citées répondent à la question, les sources se contredisent, une lecture échoue ou le budget est épuisé. En cas d’ambiguïté ou de limite atteinte, restituez les éléments connus et transmettez le brouillon à une personne du support. Une personne confirme toute modification importante selon la procédure établie. Les [conseils d’OpenAI sur l’intervention humaine](https://openai.github.io/openai-agents-python/human_in_the_loop/) décrivent les approbations et les pauses au niveau des outils.
 
-C'est le genre d'enveloppe que je veux voir autour de chaque appel d'outil :
+## Appliquer le budget du run
+
+Conservez le budget dans le code de l’application, hors du contrôle du modèle. Cet exemple Python court et exécutable fournit un contrôle à appeler avant chaque lecture autorisée ; les valeurs sont illustratives, pas des recommandations de performance.
 
 ```python
-import time
+from time import monotonic
 
-class AutonomyEnvelope:
-    def __init__(self, max_actions: int, max_seconds: int, allow_irreversible: bool):
-        self.max_actions = max_actions
-        self.deadline = time.time() + max_seconds
-        self.allow_irreversible = allow_irreversible
-        self.action_count = 0
+class ReadBudget:
+    def __init__(self, max_reads: int, seconds: float):
+        self.max_reads = max_reads
+        self.deadline = monotonic() + seconds
+        self.reads = 0
 
-    def check(self, is_irreversible: bool = False) -> None:
-        if self.action_count >= self.max_actions:
-            raise RuntimeError("Action budget exhausted")
-        if time.time() > self.deadline:
-            raise RuntimeError("Time budget exhausted")
-        if is_irreversible and not self.allow_irreversible:
-            raise PermissionError("Blocked by policy")
-        self.action_count += 1
+    def before_read(self) -> None:
+        if monotonic() >= self.deadline:
+            raise TimeoutError("Time budget exhausted")
+        if self.reads >= self.max_reads:
+            raise RuntimeError("Read budget exhausted")
+        self.reads += 1
+
+budget = ReadBudget(max_reads=3, seconds=10)
 ```
 
-L'agent n'a pas le droit de redéfinir ces limites en cours de route. S'il veut plus de budget, il escalade.
+L’appelant exécute `before_read()` avant de lancer une recherche et arrête le run si une limite déclenche une exception. Un exécuteur distinct applique toujours la liste des opérations en lecture seule et les droits de la personne de support ; un compteur ne peut pas autoriser une demande à lui seul. Consignez chaque étape et son résultat pour que l’équipe puisse comprendre pourquoi l’assistant s’est arrêté. La [persistance](https://docs.langchain.com/oss/python/langgraph/persistence) et les [interruptions](https://docs.langchain.com/oss/python/langgraph/interrupts) de LangGraph illustrent les checkpoints et les pauses explicites pour revue ; la politique reste de la responsabilité de l’application.
 
-L'autre sujet que les équipes sautent trop souvent, c'est la supervision. Les logs racontent ce qui s'est passé après les dégâts. Les moniteurs servent à couper le courant avant. Les [docs persistence](https://docs.langchain.com/oss/python/langgraph/persistence) et les [docs interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) de LangGraph comptent vraiment ici : les checkpoints vous donnent un état durable, et les interruptions un point de pause propre pour revue humaine. La détection de boucle reste votre problème, mais une fois que le runtime persiste l'état à chaque étape, hasher `(tool_name, input)` et tuer l'exécution après trois appels identiques sans nouvelle preuve cesse d'être un vague ticket « on verra plus tard ».
+## Décider quand faire une pause
 
-L'autonomie a aussi besoin d'une vraie sortie de secours. Je préfère deux chemins d'escalade : une pause douce pour l'ambiguïté, et un arrêt dur pour les actions irréversibles, les échecs répétés ou une accélération des coûts. [AutoGen](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html) vaut le détour ici parce qu'il transforme les conditions de terminaison en vraie surface d'API, pas en TODO perdu dans la glue d'orchestration.
+Mettez en pause si le ticket est ambigu, si des documents pertinents se contredisent ou si l’étape proposée sort du périmètre défini en lecture seule. Arrêtez-vous plutôt que de répéter plusieurs fois la même lecture en échec. Si une personne demande le déverrouillage d’un compte ou une autre modification importante, l’assistant peut résumer les preuves mais doit transmettre la demande à la procédure de support autorisée. Il ne peut pas transformer un run en lecture seule en run avec droits d’écriture.
 
-Mon seuil est simple : si une tâche ne peut pas se terminer en sécurité dans 50 actions et une seule frontière d'approbation, la tâche est trop grande pour un agent autonome. Découpez la tâche. N'allongez pas la laisse en appelant ça de l'architecture.
+Petit exercice : imaginez que la recherche ne trouve aucun guide daté correspondant. Le résultat sûr est d’indiquer brièvement que les preuves manquent et de transmettre le ticket — pas de deviner une solution ni de lancer une recherche plus large non autorisée. Le guide d’AutoGen sur la [terminaison](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html) montre lui aussi que les conditions d’arrêt font partie du runtime.
+
+## À retenir
+
+- Une boucle autonome choisit ses étapes uniquement dans une limite fixe appliquée par l’application.
+- Des limites d’actions, de durée et d’arrêt différentes bornent le run.
+- L’ambiguïté et les changements importants relèvent d’une personne qui vérifie.

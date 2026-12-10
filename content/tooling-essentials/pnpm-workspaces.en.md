@@ -1,88 +1,65 @@
+Suppose a support interface and a command-line tool need to share the definition of a ticket. Instead of copying the type into both applications, put it in a package in the same repository. A pnpm workspace lets you declare that local dependency and run commands in the right package.
 
-You split a repo into packages to stop copy-pasting code, then your first week disappears into three boring chores: install everything once, run one script in one package, and make sure internal deps do not quietly come from the registry.
+## Declare the workspace projects
 
-I've lost enough time to that setup that I have a bias now: start with pnpm workspaces unless the packages truly never meet. The win is not "monorepo architecture". The win is getting back to one lockfile and one install flow before the repo turns noisy.
+Put the interface in `apps/support/` and the types in `packages/ticket-types/`. Each directory has a `package.json` that names its package: `@support/ui` for the interface and `@support/ticket-types` for the types. The root `package.json` can remain private.
 
-## Keep the workspace shape small on purpose
-
-The root [pnpm-workspace.yaml](https://pnpm.io/pnpm-workspace_yaml) file is where pnpm decides which folders belong to the workspace. I start with the narrowest glob that matches the layout, because broad patterns feel clever right until they pull in folders you never meant to treat as packages.
-
-Before the first config block, this is the shape I'd pick for a plain `packages/*` layout:
+At the root, create [`pnpm-workspace.yaml`](https://pnpm.io/pnpm-workspace_yaml):
 
 ```yaml
 packages:
+  - 'apps/*'
   - 'packages/*'
-  - '!**/test/**'
 ```
 
-That example stays boring on purpose. It teaches the common case first, and the pnpm docs also note that the root package is still included even when you customize the `packages` globs.
+The patterns select directories containing packages; the root is also part of the workspace. By default, pnpm installs dependencies from the root and uses a shared lockfile. You do not have to run a separate install inside each directory.
 
-## One install, then one target
+## Make the local dependency explicit
 
-Inside a workspace, [pnpm install](https://pnpm.io/cli/install) installs dependencies in all projects by default. After that, most day-to-day work is either "run this everywhere" or "run this here", so I keep [recursive commands](https://pnpm.io/cli/recursive) and [filtering](https://pnpm.io/filtering) in muscle memory.
-
-Before you copy commands into your shell, I'd make one tweak that saves surprise: use `--if-present` when you do not control every package script.
-
-```bash
-# Install dependencies for every workspace project
-pnpm install
-
-# Build packages that actually expose a build script
-pnpm -r --if-present run build
-
-# Run one script in one package
-pnpm --filter @my/package run dev
-
-# Add a dev dependency to one package
-pnpm --filter @my/package add -D typescript
-
-# Add a local workspace package and fail if it is not in the workspace
-pnpm --filter @my/app add @my/shared --workspace
-
-# Run lint everywhere without exploding on packages that skip lint
-pnpm -r --parallel --if-present run lint
-```
-
-I reach for `--filter` constantly. Without it, a monorepo starts sounding like an open office where every command interrupts every package.
-
-## Use `workspace:` when you mean "local or fail"
-
-The [workspace protocol](https://pnpm.io/workspaces#workspace-protocol-workspace) exists for the exact moment when "it probably links locally" stops feeling good enough. If a dependency must come from the current workspace, say it directly and let pnpm fail loudly when that package or version is missing.
-
-Before the next snippet, the rule is simple: if the package is internal on purpose, I would rather be explicit than rely on matching ranges.
+In the `package.json` for `@support/ui`, add the following dependency entry without overwriting the others:
 
 ```json
 {
   "dependencies": {
-    "@my/shared": "workspace:*",
-    "@my/ui": "workspace:^"
+    "@support/ticket-types": "workspace:*"
   }
 }
 ```
 
-Without `workspace:`, pnpm only links matching local packages when `linkWorkspacePackages` is enabled. With `workspace:`, it refuses to fall back to the registry, and pnpm rewrites those specs to normal semver when you pack or publish.
+[`workspace:*`](https://pnpm.io/workspaces#workspace-protocol-workspace) means “use the package from this workspace, or fail.” If the name in `packages/ticket-types/package.json` does not match, pnpm will not fall back to the registry. The workspace does not create the package's entry point either. For this example, define it in the types package's `package.json`:
 
-## Workspaces solve installs, not releases
-
-Once a few packages are published, installs stop being the annoying part. Releases do. pnpm's [release workflow](https://pnpm.io/workspaces#release-workflow) is explicit about that: workspace versioning has no built-in pnpm solution, so you should pick a dedicated tool. If I want the least surprising path, I follow pnpm's [Changesets guide](https://pnpm.io/using-changesets).
-
-Before you wire it into CI, the local flow looks like this:
-
-```bash
-# Install the Changesets CLI in the workspace root
-pnpm add -Dw @changesets/cli
-
-# Create the config once
-pnpm changeset init
-
-# Record the release intent for a change
-pnpm changeset
-
-# Apply pending version bumps
-pnpm changeset version
-
-# Publish versioned packages in the workspace
-pnpm publish -r
+```json
+{
+  "name": "@support/ticket-types",
+  "version": "0.0.0",
+  "private": true,
+  "types": "index.d.ts"
+}
 ```
 
-If your repo has two or three packages that mostly move together, plain workspaces are usually enough. Once you need strict release coordination across dozens of packages, keep pnpm workspaces for dependency management and let a release tool own the rest.
+Add `packages/ticket-types/index.d.ts`:
+
+```typescript
+export type Ticket = { id: string; subject: string };
+```
+
+## Install together, run in the right place
+
+From the root, install dependencies and run the interface’s existing `dev` script:
+
+```bash
+pnpm install
+pnpm --filter @support/ui run dev
+```
+
+After installation, `import type { Ticket } from '@support/ticket-types'` should work in a TypeScript file in the interface. Verify it with the interface's build or type-check script: starting the development server alone does not verify a type import.
+
+Check that the command launches only the interface. By contrast, `pnpm -r --if-present run build` runs the `build` script in workspace packages that define it. The [filtering guide](https://pnpm.io/filtering) explains how to target a package or its dependencies.
+
+The workspace links packages; it does not decide when to release them. If you publish a package, pnpm converts its `workspace:` references to conventional version ranges when packing it. A tool such as [Changesets](https://pnpm.io/using-changesets) can help coordinate versions and release notes independently of your local install.
+
+## Key takeaways
+
+- `pnpm-workspace.yaml` defines which packages share the install workflow.
+- `workspace:*` requires a local dependency, with no registry fallback.
+- `--filter` selects a package; `-r` runs a script across packages.

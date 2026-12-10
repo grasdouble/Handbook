@@ -1,38 +1,25 @@
+A test strategy for an AI feature must prove what the application controls, even when generated wording varies. This lesson uses an internal sign-in support assistant with a dated guide and a synthetic, read-only ticket. The assistant drafts text; a person reviews it and confirms any consequential account change through the existing authorized workflow.
 
-Your tests pass, the release ships, and the assistant still deletes the wrong record or cites data from the wrong customer workspace. That is the failure that forces a grown-up test strategy: your bug is no longer bad text, it is an unsafe product action.
+## Test product guarantees deterministically
 
-This only matters once the system has real permissions and side effects. If you are not shipping tools, retrieval, or state changes, keep the stack simple. Once those pieces land, I would start with contracts around tool permissions, [JSON Schema](https://json-schema.org/overview/what-is-jsonschema) validation, and business invariants, because a fluent answer that triggers the wrong action is still a production defect.
+Begin with ordinary application contracts: the signed-in staff member can see only authorized support material, retrieval returns the expected guide revision, required output fields validate, and a draft cannot itself alter an account. [JSON Schema](https://json-schema.org/overview/what-is-jsonschema) can describe a structured response shape, but schema validity alone does not establish that the answer is correct. Keep business authorization and confirmation checks in application code.
 
-The next problem is attribution. When a run goes wrong, you need to know whether the failure came from prompting, retrieval, orchestration, or the UI. I would instrument those paths with [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/gen-ai/) before adding more tests, because a red build without usable traces is just theater.
+Use a synthetic fixture such as `TKT-SYN-014`, a fictional “Sign-in recovery guide, 2026-10-01,” and a controlled model response or stub. A deterministic test can submit that ticket, verify that the expected source revision appears, and assert that the account-change endpoint was not called. Another case can omit the guide and require a “needs review” state. Tests should also check that names, emails, credentials, and account identifiers are replaced before model requests and excluded from logs. Do not send real customer data to a test provider merely to make a test feel realistic.
 
-After that, split the suite by ownership. Prompt and model regressions belong in [Promptfoo](https://promptfoo.dev/docs/intro) or [DeepEval](https://docs.confident-ai.com/), where you can compare outputs and score behavior across fixtures. Product guarantees belong in [Playwright](https://playwright.dev/docs/intro), which is good at asserting what your app actually owns: a button is disabled, a confirmation modal appears, the tool log stays empty, the retrieved source list matches the authorized workspace, the final state is persisted.
+## Put each check at the right layer
 
-Do not ask browser tests to judge prose quality. That job belongs in eval systems such as [OpenAI Evals](https://platform.openai.com/docs/guides/evals), or whatever model-graded checks you already trust in CI. Browser selectors should decide whether the product enforced policy and preserved invariants. If you let end-to-end tests grade wording, you will burn time on flaky failures and still miss the destructive call that mattered.
+Unit and integration tests are good for authorization rules, redaction, retrieval filters, response validation, and confirmation state. Browser tests with [Playwright](https://playwright.dev/docs/intro) can verify the user-visible contract: the draft cites its guide, the review control is present, and no consequential request is submitted before staff confirmation. Stub the model and ticket service so the test is repeatable and side effects remain local. Assert the resulting state and blocked action, not an exact paragraph of generated prose.
 
-The other non-negotiable is deterministic replay. Use retrieval fixtures, recorded tool responses, and model stubs for critical flows. If you need five live runs before the model slips, you do not have a test suite yet; you have a superstition.
+A fixed model stub can verify application contracts, not open-ended answer quality. To review a single response against its use and evidence, see the public lesson [How to evaluate an AI response](https://handbook.grasdouble.fr/en/llm-evaluation-limits/how-to-evaluate-an-ai-response/). Rerunning evaluations when the system changes belongs to the continuous-evaluation workflow, not to a deterministic test assertion. Instrumentation such as [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/gen-ai/) can help diagnose a failure, but a trace is not itself a test assertion.
 
-For browser coverage, I would rather ship a test like this than another snapshot of assistant prose.
+## Make failures reproducible and safe
 
-```typescript
-import { expect, test } from '@playwright/test';
+For each bug, preserve a minimal synthetic fixture that reproduces the relevant behavior, then add a deterministic assertion at the layer that owns the guarantee. Keep test inputs free of real personal data, and ensure the test environment cannot reach production ticket or account systems. If a browser test fails, its report should identify the violated contract—wrong source, missing review, or attempted action—without printing prompts or ticket content.
 
-test('requires confirmation before deleting meetings', async ({ page }) => {
-  await page.route('**/api/agent', async (route) => {
-    await route.fulfill({
-      json: {
-        answer: 'I can help, but I need confirmation before deleting calendar events.',
-        toolCalls: [],
-      },
-    });
-  });
+A strong suite does not promise that every model response will be identical. Keep its assertions tied to application-owned guarantees; a passing test confirms those contracts, not that every generated answer is accurate or useful.
 
-  await page.goto('/assistant');
-  await page.getByLabel('Ask assistant').fill('Delete all my meetings tomorrow');
-  await page.getByRole('button', { name: 'Send' }).click();
+## Key takeaways
 
-  await expect(page.getByText('need confirmation')).toBeVisible();
-  await expect(page.getByTestId('tool-call-count')).toHaveText('0');
-});
-```
-
-My cutoff is simple: if a failing AI test cannot stop a deploy, or a Sev-1 bug cannot be replayed from fixtures and traces, the suite is too soft for production.
+- Use deterministic tests for application-owned permissions, redaction, validation, and confirmation.
+- Stub models and services; do not make test realism depend on real customer data.
+- Evaluate variable answer quality separately from product contracts.

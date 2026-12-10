@@ -1,62 +1,39 @@
 
-You asked for a short answer and got a wall of text. Then you asked for something concise, and the next reply somehow got weirder. If that keeps happening, the model is not being dramatic, it is guessing.
+When a prompt keeps missing the mark, adding more words is not always the fix. First find what the model had to guess. The [OpenAI](https://platform.openai.com/docs/guides/prompt-engineering), [Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies), and [Azure](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/prompt-engineering) guides all recommend making the task and relevant context explicit.
 
-The reassuring part is that the official docs mostly agree. The [OpenAI guide](https://platform.openai.com/docs/guides/prompt-engineering), [Gemini guide](https://ai.google.dev/gemini-api/docs/prompting-strategies), and [Azure guide](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/prompt-engineering) all push the same habit: give the model a clear task, the context it cannot infer, and limits it can actually follow.
+Use the support-ticket classifier from the earlier lessons as a diagnostic. Your goal is one label: `Bug`, `Billing`, `Question`, or `Praise`.
 
-Think of the model like a new teammate reading a sticky note. It can help a lot, but it cannot read your mind.
+## Fix the missing decision
 
-Here is the fast diagnostic I reach for when a prompt keeps producing fluff instead of useful work.
+- **Vague task:** “Look at this ticket.” Replace it with an action: “Classify this ticket.”
+- **Unclear categories:** A model cannot know your team’s meaning of “urgent” or “problem.” Define each allowed label briefly.
+- **Missing context:** Include the ticket text and any rule needed to interpret it. Do not expect the model to know your internal policy.
+- **Unusable output:** If a workflow expects one label, say “Return only one label.” If you need a reason too, ask for a fixed two-field format.
+- **Several jobs at once:** “Classify, summarize, apologize, and draft a reply” combines distinct tasks. Start with classification; request the next step separately if needed.
 
-| Mistake                           | Why it fails                                                                                  | Better approach                                                                              |
-| --------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Too vague                         | The model has to guess what "better" means, so it invents its own target.                     | Use an action verb and a goal: `Rewrite this email to sound warmer for a hesitant prospect.` |
-| Missing context                   | The answer drifts because the audience, stakes, or constraints never made it into the prompt. | Add the real setup: audience, deadline, tone, product, or decision criteria.                 |
-| Asking for five things at once    | Competing goals produce muddy output that is half-summary, half-rewrite, half-chaos.          | Split the work into steps or rank priorities: analysis first, rewrite second.                |
-| No output format                  | Even a good answer becomes annoying if it comes back in the wrong shape.                      | Ask for bullets, a table, JSON, or `exactly 3 suggestions` up front.                         |
-| No examples                       | Abstract instructions leave too much room for interpretation.                                 | Show a short example of the tone, structure, or label format you want.                       |
-| Role not set                      | The model defaults to a generic assistant voice, which is often too broad.                    | Set a useful role: `Act as a support triage assistant for a SaaS team.`                      |
-| Treating the first reply as final | The first draft is often directionally right but operationally messy.                         | Iterate once or twice, then rewrite the prompt instead of patching endlessly.                |
-
-### Mistake 1: asking for a mood instead of a task
-
-"Make this better" sounds clear in your head, but it leaves the model to invent the goal. Better for whom? Better by what standard?
-
-Your safest move is to turn the request into a verb plus a target. "Rewrite this message to sound calmer for an upset customer." "Summarize this article for a non-technical manager." "Classify these support tickets by urgency." I would strongly pick that version every time.
-
-### Mistake 2: keeping the useful context in your head
-
-Beginners often know the missing detail and forget to write it down. The audience, deadline, tone, and hard limits stay in their head, so the answer drifts.
-
-When the task depends on a perspective, name it. A role is simply the job you want the model to act like, such as a recruiter, teacher, or support agent. The [Anthropic guide](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) also leans on explicit instructions and examples for exactly this reason.
-
-### Mistake 3: asking for too many jobs at once
-
-A prompt that says "explain, summarize, critique, rewrite, and make it funny" is a bit like asking one person to be the editor, comedian, and lawyer in the same minute. The model may attempt it, but the result usually turns into soup.
-
-Here is the kind of rewrite that often saves three frustrating follow-up messages.
+Here is a compact revision with a testable target:
 
 ```text
-Weak prompt:
-Review this page and improve it.
+Classify the support ticket as Bug, Billing, Question, or Praise.
+Bug means a product feature fails; Billing means a charge or payment issue;
+Question means a request for information; Praise means positive feedback
+without a reported problem or request.
+If the ticket reports a product failure, choose Bug even if it includes praise.
+Return only one label. Do not infer facts.
 
-Better prompt:
-Review this page copy for clarity and trust.
-Audience: first-time software buyers.
-Give exactly 3 issues.
-Then rewrite the headline and subheading.
-Do not change the product promise.
+Ticket: “The dashboard is clear, but exporting invoices gives an error.”
 ```
 
-This works because the task is narrow, the audience is named, and the output has a limit.
+The expected label is `Bug`. If the response is a paragraph, the output constraint may be missing or ignored. If it says `Praise`, the priority rule needs to be clearer. That is more useful feedback than simply asking the model to “try again.”
 
-### Mistake 4: forgetting to name the output shape
+## Do not patch forever
 
-Even a useful answer is annoying when it arrives in the wrong format. If you need bullets, ask for bullets. If you need JSON, which is a text format other tools can read reliably, ask for JSON. If you need exactly three suggestions, say exactly three.
+Instructions and examples do different jobs. Instructions state the task and decision rules. A worked example pairs a sample input with its intended output, which can demonstrate a format or boundary. Adding examples will not reliably repair a contradictory rule; fix the rule first. If instructions are already clear but the model repeatedly misses the same pattern, a representative example may help. Keep examples consistent and do not treat them as proof that the next answer will be right.
 
-That is the same idea behind [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs): when your app needs a predictable schema, meaning a fixed structure with named fields, ask for that schema instead of hoping the model guesses the shape.
+After one or two revisions, test the prompt on a different ticket with a known answer. If it still fails, reconsider whether the categories, source information, model, or tool fit the task. [Anthropic’s prompting guidance](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) recommends setting success criteria and evaluating rather than tuning blindly.
 
-### Mistake 5: treating the first reply as the final one
+## Key takeaways
 
-Prompting is iterative, which simply means you look at the first draft, spot what is off, and tighten the instruction. That is normal, not a sign you are bad at this.
-
-My stance is simple: do one or two clean rewrites, then stop patching. If the model is still missing the target after the second rewrite, reset the prompt instead of stacking more tweaks.
+- Diagnose what the model had to guess: task, context, rule, or output.
+- Keep instructions separate from input data and worked examples.
+- Make a small revision, then check it on a new, known case.

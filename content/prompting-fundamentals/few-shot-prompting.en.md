@@ -1,53 +1,50 @@
 
-You wrote one clean example, and the model still gets the neighboring cases wrong. That is usually the moment to stop polishing the wording and start teaching by example.
+One clean example can show the format, but it may not explain how to distinguish several support-ticket categories. When the rule has multiple meaningful cases or a recurring boundary, add a small, deliberate set rather than a pile of near-duplicates.
 
-**Few-shot prompting** means giving the model several worked examples before the real task. A **worked example** is one input paired with the output you want back. Google explains that few-shot examples help control output format, phrasing, scope, and broader response patterns, should stay consistent in format, and should be tested carefully because too many examples can make the model cling too closely to the samples you showed, a problem called **overfitting** ([Google few-shot](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/few-shot-examples)).
+**Few-shot prompting** gives the model several worked examples—each a sample input paired with its intended output—before the new task input. Examples can make a pattern easier to follow, but the instructions still state the task and rules. They should not contradict those rules. [Google’s few-shot guidance](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/few-shot-examples) recommends consistent examples and testing their effect.
 
-### Why beginners reach for it
+## Show distinct cases consistently
 
-Few-shot is most useful when the boundary between answers is fuzzy. A **label** is the short category name you want back, such as `Praise` or `Problem`. An **edge case** is an awkward example that sits near the line between two labels. OpenAI says GPT models do better with explicit instructions, and examples are one practical way to make those instructions concrete when plain wording still leaves room for guessing ([OpenAI prompting](https://developers.openai.com/api/docs/guides/prompt-engineering)).
-
-Anthropic recommends defining success criteria and testing prompts against them before you keep tuning. That advice matters here because a longer prompt is only better if it improves results on new cases, not just on the examples you pasted into it ([Anthropic guide](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices)).
-
-### What good few-shot examples look like
-
-When I review a beginner prompt, I look for these signals first.
-
-| Pattern                     | Example                                                             | Why it works / Why it fails                                                                                    |
-| --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Good: consistent format     | `Example 1: Message ... Label ...` repeated the same way each time  | Works because the model learns one stable structure instead of reverse-engineering a new layout on every shot. |
-| Good: varied cases          | Clear praise, clear problem, clear question, then one mixed case    | Works because the set shows the rule and its boundary, not one repeated phrasing pattern.                      |
-| Good: labels stated clearly | `Label: Problem` rather than a full answer sentence                 | Works because the target output is obvious and easy to copy.                                                   |
-| Bad: mixed wrappers         | First example is prose, second is bullets, third is JSON            | Fails because the model spends attention guessing the wrapper instead of the task.                             |
-| Bad: near-duplicates        | Five examples that all say the same thing with tiny wording changes | Fails because the prompt gets longer without teaching a new boundary.                                          |
-| Bad: wrong labels           | An obviously broken login message labeled `Praise`                  | Fails because one bad example can teach the wrong rule.                                                        |
-
-I would hand a beginner something this plain before adding anything fancier.
+Use the same category definitions as before. The instruction defines the categories and priority rule; the examples illustrate them:
 
 ```text
-Classify each customer message as Praise, Problem, or Question.
-Reply with only one label.
+Classify the support ticket as Bug, Billing, Question, or Praise.
+Bug = a product feature fails; Billing = a charge or payment problem;
+Question = a request for information without a reported problem;
+Praise = positive feedback without a request or problem.
+If a product failure is reported, choose Bug even if the message also
+includes praise. Return only one label from the list.
 
 Example 1:
-Message: "The onboarding was clear and I got set up in five minutes."
+Ticket: “The setup guide was clear and easy to follow.”
 Label: Praise
 
 Example 2:
-Message: "I can't reset my password because the email never arrives."
-Label: Problem
+Ticket: “The app crashes when I open settings.”
+Label: Bug
 
 Example 3:
-Message: "Do you support SSO on the starter plan?"
+Ticket: “My card was charged twice this month.”
+Label: Billing
+
+Example 4:
+Ticket: “Does the basic plan include SSO?”
 Label: Question
 
-Now classify this message:
-"The interface is clean, but I still can't export my invoices."
+Now classify:
+Ticket: “The dashboard looks great, but exporting invoices gives an error.”
 ```
 
-This prompt stays readable because every example uses the same shape, each label is explicit, and the final message is slightly mixed instead of being an obvious copy of a previous case.
+The expected output is `Bug`: the ticket reports a product failure, even though it also includes praise. The four examples use one format and cover different categories. The explicit priority instruction, not the examples alone, resolves the mixed case.
 
-### The limit to respect
+## Keep the set useful
 
-More examples are not free. Each one adds **tokens**, the chunks of text the model reads, so the prompt gets longer, more expensive, and harder to maintain. The improvement cycle moves from evals, to prompt engineering, and then, for some use cases, to fine-tuning, which is the right next step once adding examples stops changing real results. Fine-tuning lets you bake those successful patterns directly into the model instead of packing them all into the prompt ([fine-tuning guide](https://platform.openai.com/docs/guides/fine-tuning)).
+Choose examples that add a meaningful distinction. Repeating five versions of the same billing complaint makes the prompt longer without showing new behavior. Keep the labels correct and the formatting consistent; a mislabeled pair can teach the wrong association. If an edge case matters, include a representative case and state the decision rule in words. Do not assume the model will infer a universal policy from a handful of examples.
 
-My rule is simple: if each new example only fixes its own tiny corner case, stop growing the prompt. Next, measure the behavior with evals, and only look at fine-tuning if repeated tests show few-shot has clearly plateaued.
+Check the prompt on a fresh ticket, not one copied from the examples. For “I like the new dashboard, but it crashes when I open reports,” the stated rule makes `Bug` the checkable answer. If the prompt succeeds only on the samples, revise the definitions or examples and test again. More examples are not automatically better: they lengthen the prompt and can make it harder to maintain. [Anthropic’s best-practices guide](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) recommends defining success criteria and evaluating changes.
+
+## Key takeaways
+
+- Few-shot uses several consistent input/output pairs to illustrate distinct cases.
+- Instructions define the rules; examples demonstrate them and should agree.
+- Add examples only when they teach a useful distinction, then test on new inputs.

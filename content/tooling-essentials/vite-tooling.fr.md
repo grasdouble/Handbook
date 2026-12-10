@@ -1,88 +1,39 @@
+Pour développer une interface React, il faut un serveur local qui réagit aux changements et une commande qui prépare les fichiers à déployer. Vite fournit les deux. Dans cette leçon, vous allez lancer une interface de support, la modifier et produire son premier build.
 
-Tu es en plein sprint. Tu ouvres ton terminal, tu lances `npm start`, puis tu attends. Tu vas remplir ton mug. Quarante secondes plus tard, le serveur de dev est enfin prêt. Tu modifies un composant, tu sauvegardes, et tu perds ton fil pendant que la page rattrape son retard.
+## Lancer le serveur de développement
 
-C'est pour cette douleur-là que je choisirais presque toujours le [guide Vite](https://vite.dev/guide/) pour un nouveau projet React + TypeScript. Si l'expression "ES modules" te paraît floue, pense "la façon native du navigateur pour charger des fichiers JavaScript". Vite s'appuie là-dessus pendant le développement, puis utilise Rolldown pour les builds de production.
-
-## Pourquoi c'est plus rapide
-
-Les setups plus anciens bundle souvent tout avant même que le navigateur reçoive quoi que ce soit. Vite évite ce goulot d'étranglement. Comme l'explique le [guide des fonctionnalités](https://vite.dev/guide/features.html), il sert les fichiers source à la demande, pré-bundle les dépendances à part, puis met à jour les modules modifiés sans reconstruire toute l'application. Pour un débutant, le vrai bénéfice est là : moins d'attente, donc moins d'occasions de te perdre.
-
-## Commence par créer le projet
-
-Une fois que tu as compris que l'outil règle surtout un problème d'attente, le risque suivant, c'est d'en faire trop trop vite. Je ne commencerais pas avec des dossiers personnalisés, des ports personnalisés et cinq plugins. Je partirais d'abord du starter officiel pour vérifier que les bases fonctionnent.
-
-Ça suffit pour lancer une appli React + TypeScript :
+Utilisez une version de Node.js compatible avec le [guide Vite](https://vite.dev/guide/), puis créez le projet React et TypeScript :
 
 ```bash
-pnpm create vite my-app --template react-ts
-cd my-app
+pnpm create vite support-ui --template react-ts --no-interactive
+cd support-ui
 pnpm install
 pnpm dev
 ```
 
-## Garde `vite.config.ts` petit
+Ouvrez l’adresse affichée dans le terminal. Dans `src/App.tsx`, remplacez le texte d’un titre par « Tickets de support ». Vérifiez que le navigateur affiche le changement sans que vous relanciez le serveur. C’est l’intérêt de la mise à jour à chaud : Vite sert les modules nécessaires à la demande et peut mettre à jour le module modifié sans reconstruire toute l’application.
 
-Après le premier lancement, la tentation classique, c'est d'ajouter de la config parce que ça donne l'impression d'avancer. Je pense que c'est là que beaucoup de débutants se piègent. Un fichier de config n'aide que s'il enlève une gêne répétée.
+## Distinguer développement et build
 
-Voilà le genre de config que je garderais :
-
-```typescript
-import { fileURLToPath, URL } from 'node:url';
-import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
-
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-    },
-  },
-});
-```
-
-L'option [resolve.alias](https://vite.dev/config/shared-options.html#resolve-alias) attend des chemins absolus sur le système de fichiers, donc l'exemple transforme d'abord `./src` en chemin complet. Je laisserais le reste de côté jusqu'au jour où un vrai besoin apparaît. Une petite config se débogue mieux parce que chaque ligne a une raison d'être.
-
-## Les variables d'environnement sont volontairement strictes
-
-Le moment de confusion suivant arrive souvent quand `import.meta.env.MY_API_URL` renvoie `undefined`. Ce n'est pas Vite qui fait du zèle. Le [guide des variables d'environnement](https://vite.dev/guide/env-and-mode.html#env-variables) dit que seules les variables préfixées par `VITE_` sont exposées au code client, et elles arrivent sous forme de chaînes.
-
-Mets la variable dans `.env` comme ceci :
+Arrêtez le serveur de développement, puis lancez les commandes suivantes :
 
 ```bash
-VITE_API_URL=https://api.example.com
-SECRET_KEY=ne-pas-exposer
+pnpm build
+pnpm preview
 ```
 
-Puis lis-la dans le code client comme ceci :
+Le build crée les fichiers déployables dans `dist/`. `preview` sert cette sortie localement : vérifiez que votre titre est toujours présent. Ce n’est pas un serveur de production. La [documentation du build](https://vite.dev/guide/build) explique comment adapter la sortie à votre hébergement.
 
-```typescript
-const apiUrl = import.meta.env.VITE_API_URL;
-```
+Vite transforme TypeScript en JavaScript, mais ne vérifie pas les types lui-même. Le starter React TypeScript lance aussi `tsc -b` dans son script `build`. Votre application peut donc s’afficher avec `pnpm dev` alors que `pnpm build` échoue sur une erreur de type.
 
-Si tu veux l'autocomplétion pour tes propres clés, le [guide IntelliSense](https://vite.dev/guide/env-and-mode.html#intellisense-for-typescript) montre comment étendre `ImportMetaEnv` dans un fichier `vite-env.d.ts`.
+## Configurer seulement ce dont l’interface a besoin
 
-## Vite reste rapide parce qu'il saute un travail
+Si l’interface doit connaître l’URL publique d’une API, ajoutez `VITE_API_URL=https://api.example.com` dans `.env` et redémarrez le serveur. Le code client peut lire cette chaîne via `import.meta.env.VITE_API_URL`. Toute valeur exposée au navigateur est publique : ne préfixez jamais une clé privée avec `VITE_`. Consultez le [guide des variables d’environnement](https://vite.dev/guide/env-and-mode.html) pour séparer les valeurs de développement et de production.
 
-À ce stade, il reste souvent une question de débutant : « Si Vite gère mes fichiers TypeScript, pourquoi il n'a pas vu cette erreur de type ? » La réponse, c'est que le [guide TypeScript](https://vite.dev/guide/features.html#typescript) explique que Vite transpile TypeScript mais ne fait pas le type-checking. Transpiler, c'est transformer du TypeScript en JavaScript exécutable. Le type-checking, c'est vérifier que tes types sont cohérents entre les fichiers.
+Si des imports comme `../../../components/Ticket` deviennent fréquents, un alias peut aider. Déclarez `@` vers un chemin absolu de `src/` dans [`resolve.alias`](https://vite.dev/config/shared-options.html#resolve-alias) et faites correspondre `@/*` à `./src/*` dans `compilerOptions.paths` de `tsconfig.app.json`. Vérifiez ensuite le même import dans l’éditeur et dans le build. Sans ce besoin, gardez la configuration du starter.
 
-Je trouve ce choix sain. Je garderais les alertes de l'IDE actives et un type check séparé, au lieu de demander au serveur de dev de faire deux jobs à moitié.
+## À retenir
 
-## Les alias de chemins sont là pour les humains
-
-Quand l'application grandit, le problème suivant n'est plus la vitesse. C'est la lisibilité. Si tu tapes `../../../` toute la journée, tu dépenses ton attention en calcul de dossiers au lieu de la garder pour la fonctionnalité.
-
-Après avoir ajouté l'alias dans `vite.config.ts`, reflète-le dans TypeScript pour que l'éditeur résolve les mêmes imports :
-
-```json
-{
-  "compilerOptions": {
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["src/*"]
-    }
-  }
-}
-```
-
-Si ton appli reste un projet React + TypeScript côté client assez classique, je choisirais Vite d'abord et je garderais la config ennuyeuse jusqu'à l'apparition d'une vraie contrainte. Le jour où tu dois régler les chemins de déploiement ou la sortie de build, passe ensuite au [guide Build](https://vite.dev/guide/build) et ajoute une option pour une seule raison.
+- `pnpm dev` sert les sources et reflète vos changements pendant le développement.
+- `pnpm build` produit les fichiers déployables ; `pnpm preview` permet de les contrôler localement.
+- Le serveur de développement, la vérification TypeScript et les variables publiques du navigateur répondent à des besoins différents.

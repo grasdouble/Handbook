@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { difficulties, filterGuides, type Filters } from '../filters';
 import type { Category, Language } from '../library';
 import { CatalogHero } from './CatalogHero';
@@ -16,48 +15,39 @@ export interface GuidesIndexProps {
 
 export function GuidesIndex({ language, categories, filters, onFiltersChange }: GuidesIndexProps) {
   const results = filterGuides(categories, filters);
-  const allTags = useMemo(
-    () =>
-      [
-        ...new Set(
-          categories.flatMap((category) =>
-            category.catalogs.flatMap((catalog) => catalog.guides.flatMap((guide) => guide.tags)),
-          ),
-        ),
-      ].sort((a, b) => a.localeCompare(b, language)),
-    [categories, language],
-  );
   const strings =
     language === 'fr'
       ? {
-          title: 'Tous les guides',
+          title: 'Toutes les leçons',
           description:
-            'Des guides pratiques sur l’IA, l’architecture logicielle et les outils de développement.',
+            'Retrouvez une leçon sur l’IA, l’architecture logicielle ou les outils de développement.',
           filters: 'Filtres',
-          matches: 'Guides trouvés',
+          matches: 'Leçons trouvées',
           result: 'résultat',
-          tags: 'Thèmes',
+          topics: 'Thèmes',
           difficulty: 'Niveau',
           results: 'résultats',
           clear: 'Effacer les filtres',
-          empty: 'Aucun guide ne correspond à ces filtres.',
+          empty: 'Aucune leçon ne correspond à ces filtres.',
         }
       : {
-          title: 'All guides',
-          description: 'Practical guides on AI, software architecture, and developer tools.',
+          title: 'All lessons',
+          description: 'Find a lesson on AI, software architecture, or developer tools.',
           filters: 'Filters',
-          matches: 'Matching guides',
+          matches: 'Matching lessons',
           result: 'result',
-          tags: 'Topics',
+          topics: 'Topics',
           difficulty: 'Difficulty',
           results: 'results',
           clear: 'Clear filters',
-          empty: 'No guides match these filters.',
+          empty: 'No lessons match these filters.',
         };
 
-  const changeTag = (tag: string, checked: boolean) => {
-    const tags = checked ? [...filters.tags, tag] : filters.tags.filter((item) => item !== tag);
-    onFiltersChange({ ...filters, tags });
+  const changeTopic = (topic: string, checked: boolean) => {
+    const topics = checked
+      ? [...filters.topics, topic]
+      : filters.topics.filter((item) => item !== topic);
+    onFiltersChange({ ...filters, topics });
   };
   const changeDifficulty = (difficulty: (typeof difficulties)[number], checked: boolean) => {
     const selected = checked
@@ -92,31 +82,31 @@ export function GuidesIndex({ language, categories, filters, onFiltersChange }: 
               </label>
             ))}
           </fieldset>
-          {allTags.length > 0 && (
+          {categories.length > 0 && (
             <details className="filter-topics">
               <summary>
-                {strings.tags}
-                {filters.tags.length > 0 && ` (${filters.tags.length})`}
+                {strings.topics}
+                {filters.topics.length > 0 && ` (${filters.topics.length})`}
               </summary>
-              <fieldset className="filter-group" aria-label={strings.tags}>
-                {allTags.map((tag) => (
-                  <label className="filter-option" key={tag}>
+              <fieldset className="filter-group" aria-label={strings.topics}>
+                {categories.map(({ id, title }) => (
+                  <label className="filter-option" key={id}>
                     <input
                       type="checkbox"
-                      checked={filters.tags.includes(tag)}
-                      onChange={(event) => changeTag(tag, event.currentTarget.checked)}
+                      checked={filters.topics.includes(id)}
+                      onChange={(event) => changeTopic(id, event.currentTarget.checked)}
                     />
-                    <span>{tag}</span>
+                    <span>{title[language]}</span>
                   </label>
                 ))}
               </fieldset>
             </details>
           )}
-          {(filters.tags.length > 0 || filters.difficulty.length > 0) && (
+          {(filters.topics.length > 0 || filters.difficulty.length > 0) && (
             <button
               className="guide-filter-reset"
               type="button"
-              onClick={() => onFiltersChange({ tags: [], difficulty: [] })}
+              onClick={() => onFiltersChange({ topics: [], difficulty: [] })}
             >
               {strings.clear}
             </button>
@@ -145,7 +135,7 @@ export function GuidesIndex({ language, categories, filters, onFiltersChange }: 
                   context={
                     <>
                       <HandbookIcon name="book" />
-                      {category.title[language]} · {catalog.title[language]}
+                      {category.title[language]}
                     </>
                   }
                 />

@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "cost-of-using-an-llm",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Coût d'utilisation d'un LLM",
         "description": "Comprendre les modèles de tarification des LLMs et estimer les coûts pour votre cas d'usage"
@@ -22,7 +25,10 @@
     },
     {
       "id": "data-privacy",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Confidentialité des données",
         "description": "Protéger les données utilisateur dans les applications IA avec chiffrement, anonymisation et minimisation des données"
@@ -34,7 +40,10 @@
     },
     {
       "id": "prompt-injection",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Injection de prompt",
         "description": "Comprendre les attaques par injection de prompt et comment défendre les applications LLM contre elles"
@@ -46,7 +55,10 @@
     },
     {
       "id": "securing-ai-applications",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Sécuriser les applications IA",
         "description": "Implémenter des pratiques de sécurité pour les applications IA : validation des entrées, contrôle d'accès et audit"
@@ -58,7 +70,10 @@
     },
     {
       "id": "guardrails",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Guardrails",
         "description": "Implémenter des guardrails pour empêcher les contenus nuisibles et faire respecter les politiques dans les sorties LLM"
@@ -70,7 +85,10 @@
     },
     {
       "id": "ai-governance",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Gouvernance IA",
         "description": "Établir des cadres de gouvernance IA couvrant la responsabilité, l'auditabilité et les pratiques IA responsables"
@@ -82,7 +100,10 @@
     },
     {
       "id": "ai-application-scalability",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Scalabilité des applications IA",
         "description": "Scaler les applications IA pour gérer un trafic élevé avec du cache, un équilibrage de charge et le parallélisme de modèles"
@@ -94,7 +115,10 @@
     },
     {
       "id": "ai-cost-optimization",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","ai-operations"],
       "fr": {
         "title": "Optimisation des coûts IA",
         "description": "Réduire les coûts d'infrastructure IA grâce au cache, à la sélection de modèles, au batching et aux stratégies d'optimisation"

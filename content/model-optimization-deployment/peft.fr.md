@@ -1,41 +1,20 @@
+Plusieurs équipes utilisent un assistant interne pour résumer des tickets de connexion, mais chacune souhaite un style ou un format durable. Le fine-tuning efficace en paramètres, ou PEFT, désigne une catégorie de méthodes d'adaptation qui modifient moins de paramètres qu'un fine-tuning complet. Apprenez comment cette catégorie se distingue de LoRA et comment déterminer si plusieurs adapters répondent à un vrai besoin de support.
 
-La douleur arrive quand un checkpoint 7B se transforme en cinq copies parce que le support, le juridique et le commercial veulent chacun leur comportement. Je suis déjà tombé dans ce piège. La facture n'était pas le temps d'entraînement. C'était le stockage, la VRAM et un déploiement pénible.
+## PEFT désigne une catégorie, pas une méthode unique
 
-[PEFT](https://huggingface.co/docs/peft/index) est le terme parapluie pour des méthodes efficaces en paramètres comme LoRA, le prompt tuning, le prefix tuning et IA3. Ce n'est pas un synonyme de LoRA. Le raccourci utile, c'est simple : garder un seul modèle de base, publier de petits adapters, puis changer de comportement sans réécrire tout le modèle.
+[PEFT](https://huggingface.co/docs/peft/index) comprend différentes méthodes, comme LoRA, le prompt tuning, le prefix tuning et IA3. Elles adaptent le modèle de manières différentes ; leurs noms ne sont pas interchangeables. [LoRA](https://arxiv.org/abs/2106.09685) est une méthode PEFT particulière : elle apprend des mises à jour de faible rang pour certains poids du modèle tandis que les poids de base restent figés. D'autres méthodes utilisent d'autres composants entraînables. Une leçon ou une configuration qui parle de « LoRA » doit désigner cette méthode, pas toute la catégorie PEFT.
 
-Le [papier LoRA](https://arxiv.org/abs/2106.09685) reste la référence que tout le monde cite, mais la leçon opérationnelle compte plus que les maths. Si le modèle de base gère déjà bien le langage général, les adapters vous laissent séparer la capacité partagée du comportement spécifique à une tâche. Les expérimentations coûtent moins cher et les retours arrière deviennent presque ennuyeux.
+PEFT peut faciliter la gestion d'un modèle de base partagé avec des adapters spécifiques à certaines tâches, mais le modèle de base doit toujours être chargé et servi. Le stockage, la mémoire d'exécution, la compatibilité, le chargement et le choix d'adapter dépendent du modèle et de la pile de serving. Un adapter léger ne rend pas automatiquement l'inférence plus rapide, ne garantit pas une frontière de sécurité isolée et ne garantit pas le changement de plusieurs adapters sans coût opérationnel. Versionnez et évaluez chaque adapter avec son modèle de base et sa configuration correspondants.
 
-Je combine presque toujours PEFT avec un chargement en 4 bits, parce qu'économiser sur les paramètres entraînables tout en gardant le modèle complet en mémoire haute précision rate la cible. La [doc de quantization](https://huggingface.co/docs/transformers/quantization/bitsandbytes) couvre le chemin `BitsAndBytesConfig`, et le [quicktour PEFT](https://huggingface.co/docs/peft/quicktour) montre le flux avec adapters. Gardez le vrai caveat en tête : le support de la quantization dépend encore de votre accélérateur et des fonctions exposées par le backend.
+## Déterminer si un adapter est justifié
 
-Voici la configuration que je réutilise :
+Considérez un assistant de support qui doit produire le même résumé concis pour plusieurs workflows d'équipe. Vérifiez d'abord si un prompt partagé et des documents produit datés récupérés à la requête répondent au besoin. Si un comportement stable reste insatisfait, une méthode PEFT mérite peut-être une évaluation. Gardez les consignes de connexion changeantes dans les documents récupérés, pas dans les poids de l'adapter. Utilisez des tickets synthétiques en lecture seule : l'assistant rédige un résumé et une personne confirme tout changement important de compte.
 
-```python
-from transformers import AutoModelForCausalLM, BitsAndBytesConfig
-from peft import PeftModel
+Le [quicktour PEFT](https://huggingface.co/docs/peft/quicktour) présente le workflow d'adapters de la bibliothèque, et sa [référence LoRA](https://huggingface.co/docs/peft/package_reference/lora) couvre les options de cette méthode. La [documentation Trainer de Transformers](https://huggingface.co/docs/transformers/trainer) décrit une interface d'entraînement. Si la mémoire requise par le modèle de base figé est le problème, la [quantification de Transformers](https://huggingface.co/docs/transformers/quantization/bitsandbytes) est une autre option, dont la prise en charge dépend de l'accélérateur et du backend. La quantification ne définit pas PEFT, et PEFT n'implique pas la quantification.
 
-quant_config = BitsAndBytesConfig(
-    load_in_4bit=True,  # Réduit la VRAM du modèle de base figé.
-)
+Point de contrôle : classez LoRA, le prompt tuning et IA3. Résultat vérifiable : chacun est une méthode de la catégorie PEFT, tandis que LoRA apprend précisément des mises à jour de poids de faible rang. Comparez ensuite le modèle adapté candidat au modèle de base sur des tickets synthétiques réservés et des documents datés. Vérifiez l'appui factuel, la structure du résumé, la langue et le respect de la décision humaine. Si le prompt et la récupération atteignent déjà l'objectif, gardez la configuration la plus simple ; sinon, consignez précisément la méthode, le modèle et la version de l'adapter pour rendre les déploiements et retours arrière compréhensibles.
 
-base_model = AutoModelForCausalLM.from_pretrained(
-    "Qwen/Qwen2.5-7B-Instruct",  # N'importe quel causal LM à adapter.
-    quantization_config=quant_config,
-    device_map="auto",  # Laisse Accelerate placer les couches sur le matériel disponible.
-)
-
-support_model = PeftModel.from_pretrained(
-    base_model,
-    "your-org/support-adapter",  # Adapter entraîné pour les réponses support.
-)
-
-billing_model = PeftModel.from_pretrained(
-    base_model,
-    "your-org/billing-adapter",  # Adapter séparé, mêmes poids de base.
-)
-```
-
-Vous versionnez les adapters séparément, vous ne chargez que ce dont vous avez besoin, et les retours arrière restent peu coûteux. L'entraînement passe toujours par la [Trainer API](https://huggingface.co/docs/transformers/trainer) ou une boucle équivalente, donc le vrai travail porte surtout sur la curation des données, les evals et le cycle de vie des adapters.
-
-Voici le piège que j'éviterais : des adapters bon marché peuvent quand même surapprendre, dériver et reproduire des données toxiques. PEFT ne crée pas de frontière de sécurité. Un adapter bâclé peut toujours pousser le modèle vers un comportement dangereux, donc les evals par adapter sont obligatoires.
-
-Ma règle est simple : choisissez PEFT quand vous avez besoin d'au moins deux comportements durables à partir d'un bon modèle de base, ou quand les fine-tunes complets sont trop lourds à stocker et à servir. Je ne paierais un fine-tuning complet qu'après des evals montrant qu'une variante permanente gagne assez nettement pour justifier le poids supplémentaire du checkpoint.
+## À retenir
+- PEFT est la catégorie ; LoRA est une méthode spécifique de cette catégorie.
+- Les adapters ne remplacent ni le modèle de base, ni la récupération des faits actuels, ni la confirmation humaine.
+- Évaluez chaque méthode et chaque version sur la même tâche de support avant déploiement.

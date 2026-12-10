@@ -1,66 +1,34 @@
 
-When one user request bounces through a planner, a researcher, a reviewer, and a formatter, your p95 latency blows up and nobody can explain which hop actually failed. Multi-agent architecture is usually that kind of self-inflicted pain.
+Use multiple agents only when parallel work or distinct specialist roles justify the extra handoffs. This lesson applies that test to a support assistant that searches dated sign-in documents and returns a draft for staff review.
 
-I only reach for multiple agents when I can justify the tax in one of three ways: real parallel work, a hard isolation boundary, or specialist behavior I do not want mixed in one runtime. [AutoGen](https://microsoft.github.io/autogen/stable/) is built for conversational single and multi-agent apps, and [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) is explicit about being an orchestration runtime for long-running, stateful agents. Nice tooling, same warning: if you do not need orchestration, you are just paying for more hops.
+## Justify each additional agent
 
-The orchestrator is where architecture turns into theater. I do not want it doing business reasoning. I want it validating a plan, routing typed work, and rejecting unknown paths. If the orchestrator prompt is full of domain judgment, you hid product logic in the least testable place.
-
-This is the shape I trust: one coordinator, specialist agents doing narrow work, and trace data attached to every hop.
+A single agent or deterministic workflow is usually simpler for one document lookup. Multiple agents can help when separate read-only searches cover independent document collections, or when a distinct reviewer checks whether a proposed answer is actually supported. Parallel work is worthwhile only if the tasks are independent and the result can be combined reliably. It also adds latency, failure points, and coordination cost. [AutoGen](https://microsoft.github.io/autogen/stable/) and [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) provide orchestration patterns; using a framework is not a reason by itself to split work.
 
 ```mermaid
 flowchart TD
-  Request[User request] --> Orchestrator[Orchestrator<br/>validate plan + route typed work]
-  Orchestrator -->|parallel subtask A| Researcher[Research agent]
-  Orchestrator -->|parallel subtask B| Specialist[Specialist executor]
-  Researcher -->|typed handoff| Reviewer[Reviewer agent]
-  Specialist -->|typed handoff| Reviewer
-  Reviewer -->|approved result| Formatter[Formatter agent]
-  Formatter --> Response[Final output]
-  Trace[(Trace ID, latency, tokens, status)] -.-> Orchestrator
-  Trace -.-> Researcher
-  Trace -.-> Specialist
-  Trace -.-> Reviewer
-  Trace -.-> Formatter
+  A["Coordinator validates task"] --> B["Docs agent searches collection A"]
+  A --> C["Docs agent searches collection B"]
+  B --> D["Reviewer checks cited evidence"]
+  C --> D
+  D --> E["Return draft for staff review"]
 ```
+This example has two bounded read-only searches and one evidence review; it does not change an account or send a reply.
 
-Before the handoff code, lock the contract down so failure is loud instead of polite.
+## Keep coordination distinct from judgment
 
-```python
-from typing import Callable
+The coordinator validates a typed plan, assigns only known roles, and combines results. It should not invent missing specialists or quietly redirect a task to a different role. A document-search agent returns passages with source and revision date; a reviewer returns supported, unsupported, or needs-review with reasons. Keep handoffs small and explicit so each role receives only what it needs. If an assigned search fails or no matching document exists, report that state instead of manufacturing an answer.
 
-AGENTS: dict[str, Callable] = {
-    "security": security_agent,
-    "pricing": pricing_agent,
-    "docs": docs_agent,
-}
+Treat every agent result as a proposal to validate, not as trusted truth. A reviewer can compare citations with the retrieved passages, but a second model is not independent proof. Before a reply is shown, the application should verify the source references and send uncertainty to staff. Any consequential account change remains outside these agents and requires confirmation by an authorized human in the normal product flow.
 
-def dispatch(subtask: Subtask) -> Result:
-    handler = AGENTS.get(subtask.role)
-    if handler is None:
-        raise ValueError(f"No agent for {subtask.role}")
-    return handler(subtask)
-```
+## Make handoffs observable
 
-No guessing, no silent reroute, no magical fallback. If the plan says pricing and you only have security and docs, fail the run and fix the plan. A multi-agent system that improvises around missing specialists is just a flaky single agent wearing a fake mustache.
+Attach one trace identifier to the task and record each role, input reference, output status, duration, and failure. [OpenTelemetry traces](https://opentelemetry.io/docs/concepts/signals/traces/) help correlate work across process boundaries; use established conventions where available rather than inventing measurements. Avoid logging full ticket text or sensitive content when identifiers and document references suffice. For an exercise, remove one search role from the allowed-role map: a checkable coordinator must report an unknown role and stop, not improvise a replacement.
 
-Observability is where the real bill shows up. [OpenTelemetry traces](https://opentelemetry.io/docs/concepts/signals/traces/) exist to correlate work across process boundaries, and [Semantic Kernel observability](https://learn.microsoft.com/en-us/semantic-kernel/concepts/enterprise-readiness/observability/) spells out the boring part people skip: logs, metrics, and tracing are table stakes for enterprise AI. Every cross-agent handoff should carry a trace identifier, sender, receiver, latency, token usage, and terminal status. If you cannot reconstruct one request end to end, you do not have an architecture. You have folklore.
+Choose multiple agents when parallelism or a genuine specialist boundary pays for the handoffs. Otherwise keep one bounded workflow: fewer components are easier to inspect and maintain.
 
-That gets even more concrete for agent systems. [OpenTelemetry GenAI agent spans](https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-agent-spans/) define attributes such as `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, and error data for agent and workflow spans. I would use those names before inventing my own schema, because custom telemetry vocabularies age like milk.
+## Key takeaways
 
-The reliability math is still merciless: three hops at 95% success each gives you roughly 86% end-to-end before retries. Add approval gates, queueing, or tool calls and the tail gets uglier, not smarter.
-
-This is the role split I would keep if I had to defend the architecture in a design review.
-
-| Role                   | What I want it doing                                            | What I do not want it doing                                  | Why it exists                                      |
-| ---------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- |
-| Orchestrator           | Validate the plan, route typed subtasks, reject unknown paths   | Hidden product judgment or improvising around missing agents | Keeps control flow explicit and testable           |
-| Specialist executor    | Do one narrow job such as research, pricing, or security review | Taking over global coordination                              | Preserves isolation and makes expertise deliberate |
-| Reviewer or gatekeeper | Check outputs, enforce policy, approve or fail loudly           | Quietly patching bad upstream work                           | Makes failure visible before it reaches users      |
-| Formatter or publisher | Package the final answer into the requested shape               | Re-deciding the substance of the answer                      | Keeps presentation separate from reasoning         |
-
-My cutoff is blunt: if you are not buying parallel throughput, isolation, or a real specialist boundary, keep one agent. If you are not hitting enough scale or risk to feel the tracing pain, ignore the multi-agent hype and spend your time on a better single-agent plan.
-
-## Resources
-
-- [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence)
-- [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
+- Add agents for independent parallel work or a real specialist boundary.
+- Keep role contracts, handoffs, and unknown-role failures explicit.
+- Trace the run, validate evidence, and leave consequential decisions to staff.

@@ -1,69 +1,31 @@
+Sizing memory from a model download is misleading: a support-summary model also needs room for its runtime and active requests. Learn to make a unit-aware estimate, then identify what it leaves out before choosing a GPU.
 
-You pick a model for a 24 GB GPU, it boots once, then the first real prompt crashes with out-of-memory. I fall into this trap whenever I estimate from the download size instead of the memory that shows up at runtime.
+## Convert parameter counts into bytes
 
-During training, [GPU memory](https://huggingface.co/docs/transformers/main/model_memory_anatomy) also goes to activations and temporary tensors, and during inference the [KV cache](https://huggingface.co/docs/transformers/main/cache_explanation) grows with tokens and concurrent requests. That is why “the weights fit” is not the same as “the service fits”.
+For a rough lower bound, multiply the parameter count by bytes per stored parameter. A 7-billion-parameter model in FP16 or BF16 needs about 14 billion bytes: 14 GB in decimal units, or about 13.0 GiB. The same count in FP32 is about 28 GB, or 26.1 GiB. GPU tools may show GiB even when a product page advertises GB, so compare like units. FP16 and BF16 both use two bytes per value; their numerical formats differ, but their nominal weight size does not.
 
-I default to boring choices here because boring survives traffic. If a model only fits after heroic tuning, I would usually quantize it first with [bitsandbytes](https://huggingface.co/docs/transformers/main/quantization/bitsandbytes) in the Hugging Face stack, or move to [llama.cpp](https://github.com/ggml-org/llama.cpp) and GGUF for a local or edge box before I start blaming CUDA.
+| Weight representation | Nominal bytes per parameter | What the estimate means |
+| --- | ---: | --- |
+| FP32 | 4 | Full-precision weight storage only |
+| FP16 or BF16 | 2 | Half-width weight storage only |
+| 8-bit | 1 | Nominal low-bit weight storage |
+| 4-bit | 0.5 | Packed-value ideal before metadata |
 
-The first estimate I trust is rough on purpose, and I keep the cache term explicit because it changes with architecture, cache dtype, and serving settings. If you use [vLLM](https://docs.vllm.ai/en/latest/configuration/optimization/) or tune [engine args](https://docs.vllm.ai/en/latest/configuration/engine_args.html), this is the line that decides whether you get steady throughput or preemption under load.
+These are not full GPU requirements. Quantized formats can add scales, zero points, or other metadata, and modules may remain at a higher precision. Kernels, allocator reservations, temporary workspaces, and fragmentation also consume memory.
 
-When I need to sanity-check a deployment fast, I reduce the problem to two boring tables: what one parameter costs at each precision, then which memory terms actually pile up at runtime.
+## Keep serving and training terms distinct
 
-| Precision | Bytes/param | Example VRAM (7B model) | Use case                                                                               |
-| --------- | ----------: | ----------------------: | -------------------------------------------------------------------------------------- |
-| fp32      |           4 |                ~26.1 GB | Debugging, numerical checks, or old training code paths that have not been modernized  |
-| bf16      |           2 |                ~13.0 GB | My default for training on recent GPUs when the hardware supports it                   |
-| fp16      |           2 |                ~13.0 GB | Mixed-precision training or inference on hardware that is happier with fp16 than bf16  |
-| int8      |           1 |                 ~6.5 GB | Quick inference compression when I want to keep quality loss modest                    |
-| int4      |         0.5 |                 ~3.3 GB | Aggressive local or edge deployment where fitting the box matters more than perfection |
+For a serving process, start with weights, the key-value (KV) cache, and runtime overhead. The cache stores attention keys and values for tokens already processed; its size grows with sequence length and concurrent sequences. A useful model-specific expression per sequence is `2 × layers × KV heads × head dimension × bytes per cache value × cached tokens`. The factor of two is for keys and values. Architecture, cache precision, and engine choices all affect the result, so use the model and engine configuration rather than a universal per-token guess.
 
-| VRAM component   | Formula                                                 | Notes                                                                                                         |
-| ---------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Model weights    | `params × bytes_per_param`                              | The minimum footprint; this is the term people see in model cards and then underestimate everything else from |
-| Optimizer states | `params × optimizer_multiplier × state_bytes`           | Training only; Adam-style optimizers usually cost more than the weights themselves                            |
-| Gradients        | `params × gradient_bytes`                               | Training only; usually same shape as the weights, so they become expensive fast                               |
-| Activations      | `batch × sequence × hidden × layers × activation_bytes` | The least stable term; it explodes with long contexts, large batches, and no checkpointing                    |
+Training adds terms that do not belong in this serving estimate: gradients, optimizer states, and activations. Batch size, sequence length, optimizer, precision, and activation checkpointing affect them. Do not apply a training multiplier to a serving estimate or assume a weight-only number includes them.
 
-Before I touch allocator flags, I run a back-of-the-envelope estimate like this:
+## Use the estimate as a planning bound
 
-```ts
-type Precision = 'fp16' | 'int8' | 'int4';
+For a synthetic, read-only sign-in ticket, estimate only the model weights first, then add cache for the maximum planned prompt-plus-generation length and simultaneous sequences. Add runtime headroom separately. The calculation does not predict actual peak allocation, speed, or a safe concurrency level; verify those with the selected model, engine, and representative workload before deployment. Keep dated product documentation as retrieved context rather than treating it as a memory term.
 
-const BYTES_PER_PARAM: Record<Precision, number> = {
-  fp16: 2,
-  int8: 1,
-  int4: 0.5,
-};
+Checkpoint: calculate just the weights for 7B parameters at FP16. A checkable result is 14 GB decimal, approximately 13.0 GiB, before cache, runtime, and other allocations. If a card has less usable memory than that, the weights alone cannot fit at that representation. If they fit, it still does not prove that the service fits.
 
-type VramInput = {
-  paramsBillions: number; // 7 for a 7B model
-  precision: Precision; // weight precision after quantization
-  contextTokens: number; // prompt + generation budget kept in cache
-  concurrentRequests: number; // peak simultaneous sequences
-  kvCacheKbPerToken: number; // measured or estimated for your engine
-  runtimeOverheadGb?: number; // kernels, allocator slack, framework buffers
-  safetyMargin?: number; // keep 0.2 for 20% headroom
-};
-
-export function estimateVramGb({
-  paramsBillions,
-  precision,
-  contextTokens,
-  concurrentRequests,
-  kvCacheKbPerToken,
-  runtimeOverheadGb = 2,
-  safetyMargin = 0.2,
-}: VramInput) {
-  const weightGb = (paramsBillions * 1e9 * BYTES_PER_PARAM[precision]) / 1024 ** 3;
-  const kvCacheGb = (concurrentRequests * contextTokens * kvCacheKbPerToken) / 1024 ** 2;
-  const baseGb = weightGb + kvCacheGb + runtimeOverheadGb;
-
-  return {
-    breakdown: { weightGb, kvCacheGb, runtimeOverheadGb },
-    baseGb,
-    recommendedGb: baseGb * (1 + safetyMargin),
-  };
-}
-```
-
-That output is good enough to kill a bad deployment plan early. If `recommendedGb` lands above your card size, I would shorten context or reduce concurrency before hunting for “memory leaks”. If you only fit after dropping the safety margin below 20 percent, assume you do not really fit.
+## Key takeaways
+- Convert bytes, GB, and GiB explicitly; weight size is only a lower bound.
+- Count serving cache and runtime separately from training gradients, optimizer states, and activations.
+- Treat estimates as planning aids, not measurements of peak VRAM.

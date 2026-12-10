@@ -1,40 +1,39 @@
+Cette leçon vous aide à distinguer la frontière du système de l'architecture interne d'une application. L'exemple est un assistant interne pour les demandes de connexion : il lit un guide produit daté et un ticket synthétique en lecture seule, prépare une réponse et laisse les changements importants à une personne.
 
-Votre première panne ne viendra pas du modèle. Elle viendra du moment où le retrieval ralentit, où un exécuteur d'outils se bloque et où 10 000 utilisateurs concurrents s'entassent sur le même chemin. C'est le moment où l'architecture cesse d'être un schéma et devient un SLA.
+## Dessinez les deux frontières
 
-Traitez le modèle comme une dépendance, pas comme l'application. L'[architecture d'agent](https://learn.microsoft.com/en-us/agents/architecture/components-of-agent-architecture) de Microsoft sépare client, stockage, orchestrateur, modèle et outils pour une bonne raison. J'irais quand même plus loin : l'état de conversation doit rester hors de l'orchestrateur. Des workers stateless passent mieux à l'échelle, tombent plus proprement et sont beaucoup moins pénibles à déboguer à 3 heures du matin.
+L'architecture système décrit la place du produit parmi les personnes et les dépendances externes : le personnel, les contrôles d'identité et d'accès, la documentation approuvée, un fournisseur de modèle ou un service de modèle local, ainsi que le processus existant de résolution des tickets. Elle rend visibles la propriété des données, les frontières de confiance et les responsabilités en cas de panne. L'architecture applicative décrit les composants internes du produit : réception des requêtes, recherche, adaptation au modèle, validation de la sortie et interface de revue. Un schéma système qui ne nomme que les services internes ignore les règles et les responsabilités ; un schéma applicatif qui masque ses composants internes ne peut pas guider l'implémentation.
 
-Il y a quatre boîtes que je veux voir dessinées séparément. D'abord, une couche d'entrée qui authentifie, applique la limitation de débit et tague les requêtes. Ensuite, une couche d'orchestration qui construit le contexte et décide quelles capacités peuvent s'exécuter. Puis des exécuteurs d'outils isolés, avec deadlines et idempotence. Le [tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) d'Anthropic rend cette frontière explicite : c'est l'application qui exécute les outils client, pas le modèle. Enfin, une couche d'accès modèle, souvent via [LiteLLM](https://docs.litellm.ai/) ou une autre passerelle, pour éviter que le routage et le failover soient câblés dans les parcours produit. Si vous auto-hébergez, [vLLM](https://docs.vllm.ai/) appartient à la couche de serving, pas au code d'orchestration.
+Pour l'assistant, gardez le connecteur de tickets en lecture seule et utilisez une fixture synthétique telle que `TKT-SYN-014`. Un guide fictif intitulé « Guide de récupération de connexion, 2026-10-01 » permet de tester la fraîcheur des sources sans utiliser de dossiers clients. Caviardez noms, adresses e-mail, jetons d'authentification et identifiants de compte avant de construire le contexte du modèle. C'est l'application, et non le modèle, qui applique les autorisations du personnel et décide de ce qui peut être affiché.
 
-Si votre schéma ne montre pas le chemin chaud en 10 secondes, il est trop flou. Voilà le trajet minimal que je veux voir affiché.
+## Suivez une requête dans le système
+
+Un petit flux suffit à révéler les responsabilités importantes. Le modèle propose un texte ; le code applicatif le valide ; le personnel décide de l'utiliser ou non. Le modèle ne peut ni réinitialiser des identifiants ni modifier un compte. Si une personne doit ensuite effectuer un changement important, elle utilise le parcours autorisé existant et confirme elle-même le changement précis.
 
 ```mermaid
-flowchart LR
-    client[Client] --> gateway[Gateway]
-    gateway --> orchestrator[Orchestrateur]
-    orchestrator --> llm[LLM]
-    orchestrator --> tools[Exécuteurs d'outils]
-    orchestrator --> memory[Mémoire de conversation]
-    orchestrator --> vectordb[Base vectorielle]
-    llm --> assembler[Assembleur de réponse]
-    tools --> assembler
-    memory --> assembler
-    vectordb --> assembler
-    assembler --> client
+sequenceDiagram
+    participant Staff
+    participant App as Support application
+    participant Docs as Dated product docs
+    participant Model as Model service
+    Staff->>App: Submit synthetic sign-in ticket
+    App->>Docs: Read approved guide
+    Docs-->>App: Guide text and revision date
+    App->>Model: Send redacted context for a draft
+    Model-->>App: Return draft and cited source
+    App-->>Staff: Show draft for review
+    Staff->>App: Accept or edit the reply
 ```
+Légende : l'application récupère un contexte approuvé et présente un brouillon ; le personnel garde la décision.
 
-Avant que ça tourne à la fan fiction d'architecture, imposez un budget de latence dans le design. Je ne veux pas d'une moyenne optimiste planquée dans un slide. Je veux un budget explicite, avec une réaction prévue quand une étape explose.
+## Prévoyez les pannes partielles
 
-| Composant                    | Cible p50 | Cible p99 | Action si dépassement                                                                                                  |
-| ---------------------------- | --------: | --------: | ---------------------------------------------------------------------------------------------------------------------- |
-| Auth et gateway              |    150 ms |    300 ms | Écrémer la charge, resserrer le rate limiting et servir des refus en cache sur les chemins abusifs                     |
-| Orchestrateur                |    300 ms |    700 ms | Alléger l'assemblage du prompt, paralléliser les appels sûrs et couper l'enrichissement optionnel                      |
-| Retrieval / base vectorielle |    600 ms |   1200 ms | Renvoyer moins de documents, basculer sur du contexte en cache ou bypasser le retrieval pour les requêtes peu risquées |
-| Exécuteurs d'outils          |    400 ms |    900 ms | Imposer des deadlines, retomber sur des réponses partielles et déclencher les circuit breakers des outils instables    |
-| Inférence modèle             |   2400 ms |   5000 ms | Router vers un modèle de secours plus petit ou une politique de génération plus courte                                 |
-| Assemblage et validation     |    150 ms |    300 ms | Sauter le post-traitement non critique et renvoyer le minimum validé                                                   |
+Précisez le comportement de chaque frontière lorsqu'une dépendance est indisponible. Si le guide ne peut pas être récupéré, indiquez que l'assistant ne dispose pas de source et renvoyez le ticket vers le processus manuel documenté. Si le modèle est indisponible ou renvoie une réponse invalide, n'inventez pas de réponse de secours. Limitez les tentatives et évitez de renvoyer inutilement du texte sensible. Lorsque la portabilité est requise, une passerelle telle que [LiteLLM](https://docs.litellm.ai/) peut isoler les formats de requête ; elle ne remplace pas les autorisations applicatives. De même, un modèle local change qui exploite l'infrastructure de service, pas qui est responsable du consentement ou de la revue.
 
-Ce budget compte parce que chaque saut supplémentaire vole du temps à l'inférence et augmente le fan-out des pannes. Si vous avez vraiment besoin d'un travail qui dure plusieurs minutes, mettez-le en file d'attente et interrogez son statut ; le [background mode](https://platform.openai.com/docs/guides/background) existe précisément pour cette forme d'exécution. Les frontières de sécurité doivent aussi être dans le schéma, pas dans un ticket de nettoyage. Si le modèle peut influencer les paramètres d'outils ou consommer des documents non fiables, le [Top 10 OWASP LLM](https://genai.owasp.org/llm-top-10/) doit façonner les frontières d'interface dès le premier jour.
+Relisez le schéma avec les équipes produit, sécurité et exploitation. Demandez qui peut accéder au ticket, quelles données franchissent la frontière de l'application, quel composant conserve la révision du guide et qui peut désactiver les brouillons. Ces questions transforment l'architecture en carte des responsabilités plutôt qu'en liste de services à la mode. Pour aller plus loin, l'[architecture d'agent de Microsoft](https://learn.microsoft.com/en-us/agents/architecture/components-of-agent-architecture) et le [Top 10 OWASP LLM](https://genai.owasp.org/llm-top-10/) aident à examiner les frontières et les entrées non fiables.
 
-Je préfère les architectures qui se dégradent par couches. Si le retrieval tombe, on rend une réponse plus étroite. Si le modèle premium tombe, on route le trafic peu risqué vers un fallback moins cher. Si un outil tombe, on garde un chat utile et explicite sur la limite. Si une seule panne de dépendance fait tomber toute la fonctionnalité, vous avez construit une chaîne, pas un système.
+## À retenir
 
-Ma règle est brutale : dès qu'une requête peut se brancher sur plus de deux systèmes externes, ajoutez deadlines, circuit breakers et fallbacks avant de livrer une capacité de plus.
+- L'architecture système décrit les personnes, les règles et les dépendances externes ; l'architecture applicative décrit les composants internes.
+- Gardez le modèle du côté brouillon de la frontière de confiance.
+- Prévoyez un parcours manuel sûr en cas de source manquante ou de dépendance indisponible.

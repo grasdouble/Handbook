@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "what-is-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Qu'est-ce que le RAG ?",
         "description": "Comprendre la génération augmentée par récupération et comment elle combine la recherche avec la génération LLM"
@@ -22,43 +25,40 @@
     },
     {
       "id": "why-use-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Pourquoi utiliser le RAG ?",
-        "description": "Découvrir les avantages du RAG : connaissances à jour, sources vérifiables et réduction des hallucinations"
+        "description": "Décider quand récupérer des documents privés ou évolutifs, vérifier leur version et répondre prudemment en l'absence de preuve"
       },
       "en": {
         "title": "Why use RAG?",
-        "description": "Discover the benefits of RAG: up-to-date knowledge, verifiable sources, and reduced hallucinations"
-      }
-    },
-    {
-      "id": "limitations-of-an-llm-without-rag",
-      "status": "draft",
-      "fr": {
-        "title": "Limitations d'un LLM sans RAG",
-        "description": "Comprendre pourquoi les LLMs seuls ne suffisent pas pour des connaissances spécifiques et à jour"
-      },
-      "en": {
-        "title": "Limitations of an LLM without RAG",
-        "description": "Understand why LLMs alone are insufficient for domain-specific and up-to-date knowledge"
+        "description": "Decide when retrieval is warranted, verify current source versions, and handle missing evidence without guessing"
       }
     },
     {
       "id": "semantic-similarity",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Similarité sémantique",
-        "description": "Apprendre comment les embeddings capturent le sens et permettent la recherche par similarité sémantique"
+        "description": "Interpréter les scores de similarité et juger la pertinence, y compris pour les codes exacts et la négation"
       },
       "en": {
         "title": "Semantic similarity",
-        "description": "Learn how embeddings capture meaning and enable semantic similarity search"
+        "description": "Interpret similarity scores and judge relevance, including exact codes and negation"
       }
     },
     {
       "id": "vector-search",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Recherche vectorielle",
         "description": "Apprendre comment fonctionne la recherche vectorielle : embedding de requêtes, recherche de voisins proches et classement"
@@ -70,7 +70,10 @@
     },
     {
       "id": "vectors-and-distance",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Vecteurs et distance",
         "description": "Comprendre les vecteurs, les espaces vectoriels et comment les métriques de distance mesurent la similarité"
@@ -82,7 +85,10 @@
     },
     {
       "id": "vector-databases",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Bases de données vectorielles",
         "description": "Comprendre les bases de données vectorielles, leurs index et pourquoi elles sont essentielles pour le RAG"
@@ -94,14 +100,17 @@
     },
     {
       "id": "long-context-vs-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Long contexte vs RAG",
-        "description": "Comparer les fenêtres de contexte longues avec le RAG pour fournir des connaissances externes aux LLMs"
+        "description": "Comparer la lecture intégrale d'un ensemble connu de documents à la recherche de preuves dans un vaste corpus"
       },
       "en": {
         "title": "Long context vs RAG",
-        "description": "Compare long context windows with RAG for providing external knowledge to LLMs"
+        "description": "Compare full-context reading of a known document set with retrieval that discovers evidence in a broad corpus"
       }
     }
   ]

@@ -1,49 +1,27 @@
-### Definition
+We have followed a support ticket through several AI methods. Now let’s look at the one that can write its summary: a **large language model**, or **LLM**. The goal of this lesson is simple: understand what an LLM does when it generates text, and what that task does not guarantee.
 
-A **large language model** (LLM) is an AI model that processes and generates text using context.
+## A model trained on language
 
-> **In short**  
-> An LLM learns language patterns by predicting the next token. It uses those patterns to produce a plausible continuation, not to verify facts.
+An LLM is a computer model trained on large collections of text. During training, it learns patterns in how pieces of text follow one another. When we give it an instruction and a ticket, it uses the context in front of it to generate a continuation, one piece at a time.
 
-### How does it work?
+Those pieces are called **tokens**. A token can be a word, part of a word, punctuation, or another fragment. We will look more closely at tokens in the next lesson; for now, remember that the model does not receive an abstract idea of the ticket: it processes a sequence of tokens.
 
-For a text-generating LLM, training and generation break down into four steps:
+Take our ticket: after two password-reset requests, the emails arrive, but the new password is rejected; an order is waiting. An instruction might say: “Summarize this ticket in two sentences. Do not add facts that are not in it.” The model receives both the instruction and ticket text as context, then generates a summary from that context.
 
-<!-- guide-steps -->
+## Predicting a continuation is not fact-checking
 
-1. **Data**  
-   Text is broken into tokens.
-2. **Training**  
-   The model learns to predict the next token.
-3. **Prediction**  
-   Using the context, the model estimates probabilities and selects a token.
-4. **Generation**  
-   The token extends the context, then the model repeats prediction.
+To generate text, the model estimates which token could follow the ones it has already received or produced. It selects a token, adds it to the sequence, and repeats. This repeated prediction can produce a grammatical sentence that fits the instruction. It is not an automatic lookup in the customer’s account or a guaranteed comparison with an official database.
 
-You open a chatbot because the blank page is winning. It gives you a polished email in ten seconds, and then you hit the annoying part: everyone calls this magic "an LLM" and moves on. If that acronym feels vague, good. It usually hides the one idea that actually matters.
+That difference matters in a summary. The model might write “the order is delayed” because that continuation seems plausible in a support conversation, even though the ticket only says the order is waiting. The sentence can be fluent while going beyond the source. On the other hand, giving the model the ticket text gives it useful material to summarize, but does not guarantee that it will repeat every detail correctly.
 
-### An LLM is a text machine first
+## How to read an LLM’s output
 
-I would explain **LLM** this way: it is a **model**, meaning a mathematical system whose behavior comes from learned **parameters**, or adjustable numerical values; it works on **language**, meaning text; and it is **large** because that system can contain billions of parameters. The [GPT-3 paper](https://arxiv.org/abs/2005.14165) gives a concrete scale point: GPT-3 had 175 billion parameters.
+Think of an LLM as a language generator conditioned on its context, not as a witness who knows what really happened. A good instruction can guide the summary’s length, tone, and format. It cannot turn the model into a fact checker. For a creative task or a first rewrite, this ability can be very useful. If a summary will guide a support decision, compare its claims with the original ticket.
 
-That still sounds abstract, so the next useful question is simple: what is such a big text machine trained to do? Not "know everything." Its core job is much narrower.
+Try this check mentally: “The customer requested two resets” is directly supported by the ticket. “The order has shipped” is not. The distinction between those statements will remain useful as we study tokens, context windows, and LLM limitations.
 
-### It learns by guessing the next piece of text
+## Key takeaways
 
-During training, an LLM learns to predict the next piece of text from the context that came before it, the basic language modeling setup described in [Attention Is All You Need](https://arxiv.org/abs/1706.03762). The unit it predicts is a **token**, a small chunk of text that can be a whole word, part of a word, or punctuation. OpenAI's [Tokenizer](https://platform.openai.com/tokenizer) makes that visible in a few seconds.
-
-This is the part beginners often underestimate. By getting very good at next-token prediction across huge datasets, the model picks up grammar, style, common facts, and many patterns about how language fits together. That is why the same tool can draft an email, rewrite a paragraph, or explain a concept in simpler words without switching brains.
-
-### Why it feels smart
-
-The Transformer architecture matters because it helps the model use context instead of treating each word in isolation. My preferred mental model is not "tiny person in a box" or "search engine with opinions." It is "extremely powerful autocomplete." That comparison is useful because it explains both the impressive part and the dangerous part.
-
-### The rule I would use
-
-If your task is mostly about shaping language, start with an LLM. If your task is mostly about verified facts, recent events, or high-stakes decisions, treat the LLM as a first draft and bring in a trusted source before you believe it. The reason is simple: the model is trained to produce a plausible continuation, not to verify facts. The next guide on token-by-token generation explains that mechanism and shows why these systems stop feeling mystical once you have seen it.
-
-### Key takeaways
-
-- An LLM uses context to process and generate text.
-- Training on large datasets teaches it to predict the next token.
-- Most modern LLMs are based on the Transformer architecture.
+- An LLM is trained to generate text from the context it receives.
+- It produces a continuation by predicting tokens one at a time.
+- Plausible wording is not verification: compare important facts with the source.

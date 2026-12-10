@@ -1,62 +1,39 @@
 
-Votre stack d'agents marche, jusqu'au jour où il faut réutiliser les mêmes outils dans deux hosts ou deux runtimes de modèles. Là, les rustines débarquent : un adaptateur pour les fichiers locaux, un autre pour les API internes, un troisième pour la recherche, puis un quatrième parce qu'un SDK voulait une forme différente. Ce tas vieillit mal.
+Utilisez MCP lorsqu’un host doit connecter un assistant à des capacités externes de façon cohérente. Cette leçon distingue les rôles de host, client et serveur avec un exemple sûr : rechercher en lecture seule des documents datés sur la connexion à partir d’un ticket synthétique.
 
-C'est pour ça que je prends MCP au sérieux. Anthropic l'a lancé comme un standard ouvert pour connecter les assistants IA à des systèmes externes, et le vrai gain n'est pas “plus d'outils”. Le vrai gain, c'est d'échapper à la taxe d'intégration imposée par un seul vendeur. Si je veux que ma couche outils survive à un framework, je préfère miser sur un protocole plutôt que sur un SDK pratique mais jetable. [Annonce Anthropic](https://www.anthropic.com/news/model-context-protocol)
+## Distinguer les trois rôles
 
-L'architecture est plus propre aussi : un host possède un client par serveur, les serveurs exposent tools, resources et prompts, et les transports restent séparés du modèle de données. C'est cette séparation que je défendrais, parce qu'elle vous donne un contrat observable et remplaçable au lieu d'un bloc de magie de framework. [Architecture MCP](https://modelcontextprotocol.io/docs/learn/architecture)
-
-Là où les équipes deviennent brouillonnes, c'est à l'initialisation. MCP est stateful, commence par `initialize`, négocie la version du protocole et les capacités, puis ne passe en régime normal qu'après `notifications/initialized`. Ce handshake n'est pas de la paperasse. C'est ce qui permet à des composants anciens et nouveaux de dialoguer sans faire semblant de supporter la même surface. [Spec lifecycle](https://modelcontextprotocol.io/specification/2025-03-26/basic/lifecycle)
-
-C'est le cycle que je veux voir dans la tête des équipes, parce qu'il montre où le contrat vit vraiment.
+Le host est l’application avec laquelle la personne interagit ; il gère la conversation du modèle, la politique et une ou plusieurs connexions clientes MCP. Un client MCP est le composant protocolaire du host qui maintient une connexion à un serveur et échange des messages MCP. Le serveur MCP expose des capacités comme des tools, des resources ou des prompts. Il ne devient pas le host, et un tool ne s’exécute pas dans le client. Le [guide d’architecture MCP](https://modelcontextprotocol.io/docs/learn/architecture) explique cette séparation.
 
 ```mermaid
 sequenceDiagram
-  participant Host as Hôte / client MCP
-  participant Server as serveur MCP
-  participant Surface as Tool ou resource
-
-  Host->>Server: initialize(version du protocole, capacités)
-  Server-->>Host: infos serveur + capacités supportées
-  Host->>Server: notifications/initialized
-  Host->>Server: tools/call ou resources/read
-  Server->>Surface: exécute le tool ou lit la resource
-  Surface-->>Server: résultat structuré
-  Server-->>Host: payload de réponse
+  participant H as Host application
+  participant C as MCP client
+  participant S as MCP server
+  H->>C: Provide approved task and policy
+  C->>S: Initialize and negotiate capabilities
+  S-->>C: Server information and capabilities
+  C->>S: notifications/initialized
+  C->>S: resources/read or tools/call
+  S-->>C: Dated document result
+  C-->>H: Return result for model context
 ```
+Le host gère le parcours utilisateur, le client transporte le protocole et le serveur fournit la capacité en lecture seule.
 
-Si je devais démarrer aujourd'hui, je commencerais par un petit serveur stdio, local, avec la même forme `FastMCP(...); mcp.run(transport="stdio")` que dans le quickstart officiel, qui rappelle aussi de ne jamais écrire des logs sur stdout en stdio. [Quickstart serveur](https://modelcontextprotocol.io/quickstart/server)
+## Garder l’exemple en lecture seule
 
-```python
-from mcp.server.fastmcp import FastMCP
+Imaginez un serveur documentaire local qui expose une resource contenant les consignes produit et un tool de recherche limité aux documents autorisés. L’assistant peut utiliser le résultat pour rédiger une réponse sourcée, mais le serveur ne peut ni modifier les paramètres d’un compte ni envoyer la réponse. Une personne relit le brouillon et confirme tout changement conséquent dans l’interface produit habituelle. Limitez le serveur à la collection prévue et indiquez les sources qu’il peut consulter.
 
-mcp = FastMCP("docs-search")
+MCP possède un cycle de vie : le client et le serveur s’initialisent, négocient la version du protocole et leurs capacités, puis passent au fonctionnement normal après la notification initialized. La [spécification du cycle de vie](https://modelcontextprotocol.io/specification/2025-03-26/basic/lifecycle) décrit ces phases. Pour un processus local, le [quickstart serveur](https://modelcontextprotocol.io/quickstart/server) officiel présente la configuration côté serveur ; ne confondez pas les messages protocole avec les données applicatives ordinaires.
 
+## Choisir et protéger le transport
 
-@mcp.tool()
-async def search_docs(query: str) -> str:
-    """Search internal docs."""
-    return f"results for: {query}"
+L’entrée-sortie standard (stdio) convient à un host local qui lance un processus serveur ; elle évite d’ajouter un point d’accès réseau. Streamable HTTP convient à un serveur consulté sur HTTP et demande les protections d’un service réseau, notamment la validation de l’origine et l’authentification. Suivez la [spécification des transports](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports) et n’exposez pas un serveur local à distance uniquement pour simplifier l’intégration. Les journaux ne doivent pas passer dans le flux protocolaire stdio.
 
+Point de vérification : identifiez le composant qui ouvre la connexion (le client), celui qui expose la capacité documentaire (le serveur) et celui qui applique la politique côté utilisateur (le host). Si les réponses ne sont pas claires, clarifiez les responsabilités avant d’ajouter un tool.
 
-if __name__ == "__main__":
-    mcp.run(transport="stdio")
-```
+## À retenir
 
-Cet exemple est volontairement banal. Le sujet difficile n'est pas le décorateur. Le sujet difficile, c'est de refuser de mélanger les contraintes de transport avec la logique métier, et de refuser de masquer les ruptures de contrat derrière un “chez moi ça marche”.
-
-Le choix du transport, c'est le moment où la production rappelle qu'elle existe. Stdio est mon choix par défaut pour du local parce que c'est plus simple et que la spec recommande explicitement que les clients le supportent. Je ne passe à Streamable HTTP que si j'ai besoin de déploiement distant, d'infrastructure partagée ou de plusieurs clients sur un même serveur, et là je le traite comme un vrai service réseau : validation de `Origin`, binding local quand c'est approprié, et authentification sérieuse. La spec transport est très claire là-dessus, et elle a raison. [Spec transport](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports)
-
-Voilà le résumé que j'utiliserais pour choisir un transport au lieu de débattre dans le vide.
-
-| Option                                                                | Ce que ça fait bien                                                                                | Ce que ça complique                                                           | Mon cas d'usage par défaut                                         |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `stdio`                                                               | Intégration locale host-vers-serveur, mise en place minimale, aucune surface réseau supplémentaire | Accès partagé, déploiement distant, tout ce qui demande plusieurs clients     | Commencez ici pour un host et un processus serveur local           |
-| Streamable HTTP                                                       | Déploiement distant, infrastructure partagée, plusieurs clients, fonctionnement en mode service    | Durcissement réseau, auth, validation de `Origin`, plus de plomberie de prod  | Prenez-le quand MCP doit se comporter comme un vrai service réseau |
-| Négociation de capacités (`initialize` + `notifications/initialized`) | Rendre explicites la version et les features supportées avant le vrai travail                      | Faire semblant que des clients et serveurs incompatibles sont "assez proches" | Gardez-la obligatoire, quel que soit le transport choisi           |
-
-Ma règle est simple et un peu sèche : prenez MCP quand la même surface d'outils doit survivre à plus d'un host, plus d'un runtime de modèle, ou à un vrai SLA. Si vous avez une seule app et deux fonctions utilitaires, évitez le cérémonial. Si la portabilité, l'observabilité et les contrats au niveau protocole comptent, adoptez MCP avant que le tas d'adaptateurs ne devienne votre problème principal.
-
-## Resources
-
-- [Intro MCP](https://modelcontextprotocol.io/introduction)
-- [Spec latest](https://modelcontextprotocol.io/specification/latest)
+- Le host coordonne ; son client MCP communique avec chaque serveur.
+- Le serveur expose des tools, resources ou prompts avec un périmètre défini.
+- Commencez en lecture seule et protégez explicitement les transports réseau.

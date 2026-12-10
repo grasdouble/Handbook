@@ -1,52 +1,23 @@
+Une équipe veut déployer un assistant qui prépare des résumés de tickets de connexion. Le pilote fonctionne, mais qui peut autoriser son extension, choisir les données accessibles et arrêter le service en cas d’incident ? La **gouvernance de l’IA** attribue ces décisions à des personnes identifiées et consigne les éléments sur lesquels elles s’appuient. Vous allez préparer une décision de mise en service que d’autres pourront vérifier.
 
-Personne ne vous interroge sur votre chaîne de prompts pendant un pilote. Les questions arrivent après le passage achats, juridique ou la première revue sécurité : qui a approuvé ce cas d'usage, quelles données atteignent le modèle, et comment on le coupe quand le comportement dérive ? C'est là que beaucoup d'équipes découvrent qu'elles ont construit une démo IA, pas une gouvernance IA.
+## Définir l’usage et ses limites
 
-La vraie gouvernance, ce n'est pas un comité qui collectionne des slides. Ce sont des droits de décision branchés dans la livraison. L'[AI Act européen](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/fra) applique des obligations selon le rôle du système et sa catégorie de risque. Le [NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework) donne la forme opérationnelle que je choisirais en production : govern, map, measure, manage. Ces cadres comptent parce qu'ils forcent l'attribution claire des responsabilités. Quelqu'un doit posséder la famille de modèles, la frontière de données, le niveau d'exigence des évaluations et le kill switch.
+Écrivez le but et sa limite en une phrase : « Préparer des résumés de tickets de connexion déjà visibles par l’équipe pilote, sans envoyer de réponse ni modifier de compte. » Indiquez les catégories de données, la configuration du modèle et le groupe autorisé. La personne responsable du produit répond de l’usage et de ses effets ; les personnes chargées de la sécurité et de la confidentialité vérifient les contrôles. Nommez aussi qui peut suspendre la fonctionnalité et qui peut autoriser sa réactivation.
 
-Je garderais le groupe de revue petit, avec un vrai pouvoir de décision. Le produit porte l'impact utilisateur. La sécurité porte les scénarios d'abus. Le juridique ou la conformité portent les contraintes réglementaires. La plateforme porte l'accès aux modèles, la journalisation et le rollback. Ce groupe doit revoir les familles de modèles, les classes de données, les niveaux d'automatisation et les actions irréversibles. Il ne doit pas perdre une semaine à approuver des retouches de prompts.
+Une validation interne ne remplace pas les obligations externes. Le [règlement européen sur l’IA](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng) prévoit différentes obligations selon, entre autres, l’usage du système et le rôle de l’organisation. Le [cadre de gestion des risques du NIST](https://www.nist.gov/itl/ai-risk-management-framework) est volontaire et aide à organiser ce travail. Déterminez ce qui s’applique avant le lancement plutôt que de supposer qu’une seule revue suffit.
 
-Si la gouvernance est réelle, le chemin entre l'idée et la prod doit être explicite au point d'en devenir banal.
+## Appuyer l’autorisation sur des résultats
 
-```mermaid
-flowchart TD
-  A["Proposition de modèle"] --> B["Évaluation du risque"]
-  B --> C["Contrôle de conformité"]
-  C --> D{"Approuvé ?"}
-  D -- Oui --> E["Déploiement"]
-  D -- Non --> F["Rejet ou reprise"]
-  E --> G["Piste d'audit et revue périodique"]
-```
+Fixez les critères avant le déploiement. Vérifiez que seules les fiches synthétiques autorisées sont accessibles et que les personnes qui relisent repèrent les résumés qui inventent une cause. Notez les versions du modèle, du prompt et du jeu d’évaluation, les résultats, la date et le nom de la personne qui donne son accord. Référencez les preuves sans copier de tickets bruts dans le dossier. Le [profil du NIST consacré à l’IA générative](https://doi.org/10.6028/NIST.AI.600-1) donne d’autres exemples de documentation et de surveillance.
 
-Je veux aussi des noms sur les responsabilités, pas un vague théâtre de l'accountability.
+## Savoir quand revoir la décision
 
-| Rôle                       | Ce que j'attends qu'il porte                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Responsable gouvernance IA | Porte le rythme des revues, le registre des modèles, les mises à jour de policy et le dossier de preuves demandé en audit                 |
-| Responsable risques        | Note les risques d'abus, d'automatisation, les seuils de revue humaine et l'exposition aux actions irréversibles                          |
-| Responsable conformité     | Traduit réglementation, contrats, policy provider et règles de rétention en contraintes de livraison concrètes                            |
-| Engineering                | Implémente les contrôles d'accès, les logs, les kill switches, les chemins de rollback et la frontière des modèles approuvés dans le code |
-| Product                    | Porte le cas d'usage, l'analyse du préjudice utilisateur, le périmètre de déploiement et l'arbitrage bénéfice-risque                      |
+Fixez une date de revue et des déclencheurs précis. Changer d’interface si elle modifie la conservation des données, ou passer du brouillon à l’envoi, sort du périmètre approuvé. Suspendez ce changement jusqu’à ce que les responsables examinent le nouvel usage. Pour la version en place, exercez-vous à couper les résumés sans arrêter le traitement des tickets et précisez qui annonce la suspension et qui décide de la lever.
 
-Cette politique doit survivre au réel. Si elle n'existe pas dans la configuration et dans les logs, c'est du théâtre. Un registre de modèles, c'est banal. Très bien. Le banal survit aux audits.
+Demandez à une autre personne de retrouver la version approuvée du modèle et qui peut arrêter le pilote en lisant seulement le dossier. Si elle doit contacter la personne qui a lancé le service, la décision n’est pas encore assez documentée.
 
-```yaml
-use_case: customer-support-routing
-owner: service-operations
-risk_level: medium
-allowed_models:
-  - approved-small-model
-  - approved-large-model
-data_classes:
-  - public
-  - customer-account-metadata
-human_review_required: false
-tool_actions:
-  - create_ticket
-kill_switch: customer-support-routing-disabled
-```
+## À retenir
 
-Les règles du fournisseur continuent de s'appliquer. Si vous déployez sur OpenAI, votre validation interne n'annule pas les [usage policies](https://openai.com/policies/usage-policies). Si votre système accepte des tool calls ou du contenu de récupération non fiable, le [Top 10 OWASP LLM](https://genai.owasp.org/llm-top-10/) doit entrer dans la gouvernance, pas seulement dans un pentest.
-
-La partie que la plupart des équipes sautent, c'est la preuve. Le [profil GenAI du NIST](https://doi.org/10.6028/NIST.AI.600-1) insiste sur la documentation, la supervision et le suivi parce qu'un incident tourne vite au chaos quand vous ne pouvez plus reconstruire les entrées, les modèles, les garde-fous et les décisions. En pratique, chaque sortie importante devrait remonter à une version de modèle, une version de prompt, un résultat d'évaluation et un responsable nommé. Sans lignage, la direction n'a plus qu'une seule question pendant l'incident : qu'est-ce qui a changé ?
-
-Gardez cette règle et soyez dur dessus : si une équipe ne peut pas vous dire en moins d'une minute quel modèle tourne, quelle classe de données il voit, qui en est responsable et comment le désactiver, cette fonctionnalité n'est pas assez gouvernée pour passer en production.
+- Nommez les responsables de la décision et délimitez l’usage approuvé.
+- Conservez les justificatifs versionnés sans dupliquer les données privées.
+- Fixez les déclencheurs de revue et exercez-vous à arrêter la fonctionnalité.

@@ -1,16 +1,23 @@
+The team is deciding between a hosted API and local inference for its support assistant. Instead of repeating the [comparison of licenses and hosting models](/en/llm-evaluation-limits/open-source-vs-proprietary-models/), this lesson shows how to design a trial that helps you choose where to run a workflow you have already defined.
 
-You built a small LLM, a large language model, feature, maybe a reply assistant or a search helper, and now you hit the first annoying fork: do you send prompts, the text instructions you send to the model, to a hosted model API, or run the model on hardware you control? Don't worry if this still feels abstract, it clicked for me once I priced one real feature both ways.
+## Set the criteria before the trial
 
-An API model means a provider hosts the model and you call it over the network, as in the [OpenAI API](https://platform.openai.com/docs/overview) or the [Anthropic API](https://docs.anthropic.com/en/api/overview). A local model means the model weights, the learned numbers inside the model, run on your laptop or server, often through [Ollama](https://docs.ollama.com/). If you want proof that "local" still comes with a huge menu of choices, open [Hugging Face](https://huggingface.co/models) for a minute and count how many models, sizes, and file formats you now have to choose between.
+Describe the workflow: given a synthetic ticket and the same dated excerpts, the assistant generates a draft for staff review. Define what makes the draft usable: it should cite the right source and avoid inventing a cause. Set an acceptable response time during a traffic spike and any hard constraints, such as the need to run without internet access. An option that fails a hard constraint is out, even if it is fast.
 
-I'd start with an API almost every time. That is not because local models are useless. It is because hosted APIs remove the jobs beginners rarely budget for: downloading model files, checking whether you need a graphics processor, usually called a GPU, updating runtimes, watching failures, and handling traffic spikes. The real gift is focus: you keep working on the product instead of becoming the infrastructure team by accident. Early cost estimates are also easier because providers publish token-based rates in [OpenAI pricing](https://openai.com/api/pricing) and [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+## Replay the same traffic on both options
 
-Local models earn their place when the constraint is real on day one. If the app must work offline, if policy says prompts cannot leave your environment, or if you already know traffic will be large and predictable, local can be the smarter bet. The catch is that you now own the messy vocabulary too: RAM is your machine's working memory, GPU memory is the fast memory used by graphics chips that many models rely on, a cold start is the delay while a model loads before it can answer, and concurrency is how many requests you want to handle at once. None of that is impossible, but it is more real work than "we'll just run it locally" makes it sound.
+Use the same batch of short and long tickets, the same output limit, and the same concurrency profiles. If both options offer the same model and version, you can better isolate the effect of hosting. If not, record that the trial compares two complete configurations: a difference in quality or speed cannot be attributed to hosting alone. Either way, score the drafts against the same criteria.
 
-If you want one rule I would actually use, here it is:
+Measure the time from request to finished draft and track the failure rate. Separate cold runs, when the local model must load, from warm runs. At peak load, examine the slowest requests and those that exceeded the deadline: a good average is not enough for a shift handoff. The [Ollama](https://docs.ollama.com/) and [vLLM](https://docs.vllm.ai/) documentation can help you set up a representative local environment.
 
-- Start with an API if you are still proving the feature, you need the strongest model quality, or you want fewer operational surprises.
-- Start local only when offline use, strict rules about where data can go, or predictable high volume are already hard requirements.
-- Do not pick local for the vibe of independence alone. Independence is great, but only when you can support it at 2 a.m.
+## Test what could reverse the decision
 
-If this still feels fuzzy, use a simple threshold: if you do not already have a hard offline or data-location requirement today, I would choose the API first and revisit local later.
+If offline operation is essential, disconnect the trial environment from the external network and check that the whole workflow still works, not just the model. A remote document search alone can break the workflow. Also check what happens when the model is unavailable: the ticket remains readable, no draft is shown, and the team can continue without the assistant.
+
+In the decision record, distinguish results from assumptions. For example, a cost calculated during a simulated spike does not by itself predict monthly spending. Record the traffic tested, the configuration, and what would warrant running the trial again.
+
+## Key takeaways
+
+- Set hard constraints and acceptance thresholds before measuring.
+- Compare the same workflow under the same load and separate hosting from model choice.
+- Verify offline and degraded behavior when the decision depends on it.

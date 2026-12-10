@@ -1,62 +1,18 @@
+L’assistant récupère tout un chapitre sur la connexion alors que le ticket demande une étape de récupération. Dans cette leçon, vous apprendrez à choisir la taille des chunks en vérifiant qu’un passage contient assez de contexte pour répondre à une vraie question sans embarquer du contenu sans rapport ; il n’existe pas de nombre universel de tokens à recopier.
 
-Les gros chunks brillent en démo. Tu récupères moins de lignes, chaque résultat a l'air riche, et le prompt semble rempli de contexte. Puis le trafic réel arrive : la réponse cite la mauvaise sous-section, ton budget de prompt fond, et une page bavarde continue de battre le paragraphe que l'utilisateur cherchait vraiment.
+## Définissez l’unité avant la limite
 
-Mon premier mauvais réflexe, c'était de partir de la limite du modèle. Je fais l'inverse maintenant. OpenAI facture les embeddings au token d'entrée dans le [guide embeddings](https://platform.openai.com/docs/guides/embeddings), donc je mesure d'abord le corpus avec le [tokenizer](https://platform.openai.com/tokenizer) avant de fixer le moindre seuil. La bonne question est simple : quelle est la plus petite portion de texte capable de répondre à une question utilisateur sans embarquer la moitié du document ?
+Commencez par l’unité sémantique repérée pendant le chunking : une réponse de FAQ, une courte section de guide ou une explication complète répartie sur plusieurs paragraphes. La taille est une limite appliquée après ce choix de frontière, pas un substitut. Un passage trop court peut perdre une condition qui change la réponse ; un passage trop long peut mélanger des procédures sans rapport et rendre les citations vagues. Le [guide Cohere sur le chunking](https://docs.cohere.com/page/chunking-strategies) compare les approches indépendantes et dépendantes du contenu ; le [guide des node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) décrit des découpes par phrases ou par tokens. Utilisez le tokenizer du modèle d’embedding réellement employé, et non un nombre de caractères ou l’estimation d’un autre modèle ; le [tokenizer OpenAI](https://platform.openai.com/tokenizer) est utile si vous avez choisi ce fournisseur.
 
-C'est pour ça que je choisis d'abord l'unité sémantique. Le [guide Cohere](https://docs.cohere.com/page/chunking-strategies) sépare bien les stratégies indépendantes du contenu et celles qui dépendent du contenu, et ça colle parfaitement à la prod. Une référence d'API demande souvent des sections courtes. Une transcription demande souvent de garder un tour de parole, ou un court échange, intact. Je n'augmente la taille que quand la réponse déborde vraiment d'une seule unité.
+Définissez ensuite les contraintes : la taille maximale d’entrée du modèle, l’espace du prompt réservé aux instructions et à la réponse, ainsi que les limites de requêtes du fournisseur. Ce sont des plafonds, pas des tailles de chunk recommandées. Un chunk accepté par l’endpoint d’embedding peut rester trop gros pour que la recherche distingue sa phrase utile. À l’inverse, réduire chaque passage à un nombre arbitrairement minuscule peut multiplier les doublons et séparer les prérequis des consignes. Associez chaque profil à un type de source et à une raison, plutôt que de qualifier une taille de « meilleure pour le RAG ».
 
-Voici la table de profils que je brancherais avant d'indexer un corpus mixte. Avant de figer ces valeurs, je fais toujours un passage par une table de compromis très terre à terre.
+## Comparez sur un petit jeu de questions
 
-| Taille de chunk | Tokens | Idéal pour                                                                                | Risque                                                                                   |
-| --------------- | -----: | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Minuscule       |   ~128 | Références d'API denses, FAQ courtes, faits très atomiques                                | Pas assez de contexte, donc les détails liés partent dans des chunks différents          |
-| Petite          |   ~256 | Sections de doc produit, how-to concis, un tour de parole                                 | Une explication un peu longue se casse vite en deux                                      |
-| Équilibrée      |   ~512 | Prose générale, base de connaissances, réglage RAG passe-partout                          | Des sous-sujets voisins commencent à se mélanger dans le même résultat                   |
-| Grande          |  ~1024 | Sections narratives longues qui ont vraiment besoin d'air                                 | Le budget de prompt fond plus vite et le retrieval devient moins précis                  |
-| Très grande     |  ~2048 | Solution de secours rare pour du juridique, de la conformité ou des blocs très structurés | Réindexation plus chère et beaucoup plus de chances de remonter la mauvaise sous-section |
+Constituez un jeu de test à partir des guides de connexion datés et de tickets synthétiques en lecture seule. Incluez une question directe sur une étape, une question dont la réponse dépend d’une condition voisine et une question qui ne doit pas correspondre à une autre procédure de récupération. Pour chaque profil candidat, inspectez le passage et sa citation, la présence de la section source attendue dans la liste courte, la quantité de texte inutile transmise et le coût en tokens. Consignez les mêmes mesures pour chaque profil ; ne déduisez pas qu’un réglage est meilleur à partir d’une seule réponse de démonstration. Des mesures comme le taux de réussite ou le rang réciproque peuvent aider, mais une personne doit aussi vérifier la précision et la suffisance du passage renvoyé.
 
-```ts
-type ChunkProfile = {
-  targetTokens: number; // taille moyenne visée
-  maxTokens: number; // limite dure avant redécoupage
-  overlapTokens: number; // garde un peu de contexte local
-  splitOn: string[]; // privilégie les frontières sémantiques
-};
+Choisissez le profil le plus petit qui conserve le contexte nécessaire et donne des résultats acceptables sur ce jeu de test. Si la preuve attendue se trouve au-delà de la limite de candidats, déterminez d’abord s’il s’agit d’un problème de taille, de frontières, de filtres ou de recherche. Si une section source reste trop longue, découpez-la en respectant sa structure et gardez son titre. Recommencez cette vérification lorsque les formats source, les modèles d’embedding, les prompts ou les questions changent. Cette décision n’est pas définitive : conservez le profil ou la version du splitter dans l’index afin de pouvoir expliquer et reproduire chaque passage. Le réglage de taille doit réduire le contexte inutile sans supprimer les éléments qu’un spécialiste support doit vérifier.
 
-const chunkProfiles = {
-  docs: {
-    targetTokens: 320,
-    maxTokens: 420,
-    overlapTokens: 40,
-    splitOn: ['\n## ', '\n### ', '\n\n'],
-  },
-  api: {
-    targetTokens: 180,
-    maxTokens: 260,
-    overlapTokens: 24,
-    splitOn: ['\n### ', '\n\n', '.\n'],
-  },
-  transcript: {
-    targetTokens: 260,
-    maxTokens: 340,
-    overlapTokens: 32,
-    splitOn: ['\nSpeaker ', '\n\n'],
-  },
-} satisfies Record<string, ChunkProfile>;
-
-export function shouldResplit(chunk: { tokenCount: number }) {
-  return chunk.tokenCount > 420;
-}
-
-export function canMerge(left: { accessScope: string }, right: { accessScope: string }) {
-  return left.accessScope === right.accessScope;
-}
-```
-
-Deux raccourcis me font gagner du temps. D'abord, je garde un overlap volontairement faible. Suffisant pour préserver une référence, pas assez pour répéter cinq fois la même réponse. Ensuite, je ne fusionne jamais du texte qui n'a pas le même niveau d'accès. Si du contenu public et du contenu restreint finissent dans le même chunk, le retrieval peut ressortir le mauvais passage plus tard, même si tes permissions au niveau document ont l'air correctes.
-
-Côté implémentation, je préfère les splitters qui exposent la structure et l'overlap directement au lieu de tout cacher derrière un seul entier. Les [node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) de LlamaIndex sont un bon exemple, parce qu'ils permettent de basculer entre découpe par phrases et découpe par tokens sans réécrire tout le pipeline d'ingestion.
-
-Le piège opérationnel, c'est de ré-embedder tout le corpus avec des chunks trop gros puis de considérer le sujet réglé. Si tu utilises OpenAI pour les embeddings, des chunks plus larges coûtent plus cher et consomment plus vite les [rate limits](https://platform.openai.com/docs/guides/rate-limits) pendant une réindexation massive. Je traite par profil de chunk, je garde des retries idempotents, et j'inspecte les requêtes ratées avant de toucher à tout le dataset.
-
-Ma règle est assez sèche : démarre autour de 300 à 400 tokens pour de la prose, 150 à 250 pour des références d'API, et garde les transcriptions à un tour de parole sauf si la bonne réponse s'étale régulièrement sur deux. Si la bonne réponse exige `topK > 6`, augmente un peu. Si un chunk remonté contient souvent deux réponses sans rapport, coupe plus petit.
+## À retenir
+- Partez d’une unité source cohérente ; les limites de tokens sont des plafonds, pas des valeurs par défaut.
+- Comparez plusieurs profils sur des questions représentatives et inspectez pertinence et contexte.
+- Choisissez le plus petit passage qui conserve les éléments utiles et se récupère de façon fiable.

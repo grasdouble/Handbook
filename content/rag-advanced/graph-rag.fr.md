@@ -1,39 +1,36 @@
+N’utilisez un graphe que si des questions support exigent régulièrement de suivre des relations explicites que le retrieval ordinaire ne retrouve pas. Cette leçon s’appuie sur un ticket synthétique de connexion et des documents produit datés pour montrer ce que le retrieval par graphe apporte et ce qu’il coûte à maintenir.
 
-La recherche plate échoue d'une manière que les architectes détestent : la réponse est dans le corpus, mais elle se cache derrière deux ou trois relations que ton retriever ne parcourt jamais. « Quel fournisseur partage la même région que le composant tombé en panne le trimestre dernier, et quels contrats mentionnent cette dépendance ? » n'est pas un échec de ranking de chunks. C'est un échec relationnel.
+## Reconnaître un problème relationnel
 
-Je ne passe au Graph RAG que quand la recherche sémantique, les filtres de métadonnées et une deuxième passe de retrieval perdent déjà sur un vrai jeu d'eval. [Microsoft GraphRAG](https://microsoft.github.io/graphrag/) repose sur l'extraction d'entités et de relations, leur regroupement en communautés, puis l'usage de ces structures au moment de la requête. Ça ne paie que quand les échecs sont vraiment multi-sauts. Sinon, tu construis un graphe pour masquer une hygiène de retrieval médiocre.
+Supposons que le ticket indique que la connexion bloque après le SSO. Une question sur un seul document, comme « Quel guide daté couvre ce symptôme ? », relève normalement du retrieval de chunks. Une question à plusieurs sauts, comme « Quel guide couvre ce symptôme et quelle procédure approuvée s’applique à la version produit de ce guide ? », peut exiger de relier le symptôme du ticket à un guide, puis le guide à une procédure propre à une version. Un graphe peut rendre ces liens explicites interrogeables ; il ne rend pas vraie une relation qui n’a pas été vérifiée.
 
-La partie sale, c'est l'ingestion, pas le prompting. Si tu ne peux pas garder des identifiants d'entités stables, contraindre l'extraction des relations et réindexer sans transformer un seul client en trois quasi-doublons, le graphe va pourrir plus vite que les documents dont il vient. [PropertyGraphIndex](https://docs.llamaindex.ai/en/stable/module_guides/indexing/lpg_index_guide/) est utile parce qu'il expose les `kg_extractors`, la validation stricte du schéma et plusieurs retrievers au lieu de faire semblant que l'extraction est réglée. Pour le stockage et la récupération, je préfère une pile graphe maintenue par l'éditeur plutôt que d'en bricoler une, et [Neo4j GraphRAG](https://neo4j.com/docs/neo4j-graphrag-python/current/) détaille clairement ses composants RAG et knowledge-graph builder.
+Commencez par un jeu d’évaluation annoté. Vérifiez que la réponse manquante est bien due à une relation répartie entre plusieurs sources, et non à un mauvais chunk, un filtre de métadonnées absent, un document périmé ou une erreur de classement. [Microsoft GraphRAG](https://microsoft.github.io/graphrag/) décrit l’extraction d’entités et de relations, les structures de communautés et l’usage du graphe au moment de la requête. Ces étapes ajoutent de la mécanique ; un graphe n’est pas une amélioration générale de la recherche vectorielle.
 
-Quand je le mets en prod, je veux voir le chemin d’exécution avant que quelqu’un se mette à parler de « magie graphe » :
+## Retrouver les chemins et leurs sources
+
+Ne modélisez que les relations étayées par vos documents, par exemple un guide qui couvre un symptôme ou s’applique à une version produit nommée. Conservez des identifiants d’entités stables, les identifiants et dates des sources, ainsi que le passage exact derrière chaque relation extraite. Limitez les types de liens et le nombre de sauts qu’une requête peut suivre, puis classez les passages sources selon la question. Renvoyez passages et citations, et non un chemin considéré comme une vérité incontestable. Si un lien ou sa source manque, l’assistant doit dire qu’il ne peut pas établir la relation.
 
 ```mermaid
 flowchart TD
-  A[Question utilisateur] --> B[Extraction d'entités]
-  B --> C[Recherche dans le graphe]
-  C --> D[Expansion du sous-graphe]
-  D --> E[Classement des chemins]
-  E --> F[Assemblage du contexte]
-  F --> G[LLM]
-  G --> H[Réponse]
+  A[Support question] --> B[Identify entities]
+  B --> C[Follow approved graph edges]
+  C --> D[Fetch source passages]
+  D --> E[Rank evidence]
+  E --> F[Answer with citations]
+  F --> G[Human confirms consequential action]
 ```
+Le flux ci-dessous montre une recherche bornée, du ticket jusqu’aux preuves documentaires citées.
 
-Ensuite seulement, l’implémentation a le droit de rester banale et mesurable :
+Pour des références d’implémentation, [PropertyGraphIndex de LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/indexing/lpg_index_guide/) documente les extracteurs de graphe et les retrievers, tandis que [Neo4j GraphRAG](https://neo4j.com/docs/neo4j-graphrag-python/current/) présente des composants de retrieval par graphe. Validez les relations extraites avec un schéma et gardez leur provenance afin qu’une personne puisse vérifier chaque lien dans sa source. Utilisez des tickets synthétiques et un corpus documentaire en lecture seule ; l’assistant ne doit pas modifier les comptes ni les paramètres de connexion.
 
-```ts
-async function answerWithGraph(question: string) {
-  const entities = await extractEntities(question);
-  const subgraph = await graphStore.expand({
-    entities,
-    maxDepth: 2,
-    edgeTypes: ['owns', 'depends_on', 'located_in'],
-  });
+## Comparer les preuves au coût de maintenance
 
-  const evidence = await rankSubgraphFacts(question, subgraph);
-  return generator.answer({ question, evidence: evidence.slice(0, 12) });
-}
-```
+L’ingestion du graphe ajoute la résolution d’entités, l’extraction de relations, la gestion des doublons, les permissions et la réindexation lorsque les documents changent. Des liens périmés peuvent induire davantage en erreur qu’un résultat manquant. Mesurez les mêmes résultats de retrieval et de réponse sur les mêmes requêtes, avec et sans expansion par graphe ; notez également la latence et la fréquence à laquelle la réponse utilise des passages issus du graphe. Ne déduisez pas un gain de qualité du simple fait que le parcours a renvoyé plus de nœuds.
 
-Ce `maxDepth: 2` n'est pas un choix de style. C'est un contrôle de SLA. Les [query modes](https://microsoft.github.io/graphrag/query/overview/) de Microsoft gardent la recherche graphe à côté d'un chemin Basic Search simple parce que certaines questions doivent rester bon marché. En production, je journalise la profondeur de traversée, le nombre de nœuds, le nombre d'arêtes, le volume de faits récupérés et le fait que la réponse finale utilise réellement ou non des preuves issues du graphe. Si la traversée ne change pas la qualité de réponse, elle sort du hot path.
+Gardez la recherche ordinaire pour les questions à un saut et réservez le parcours borné aux types de requêtes pour lesquels les tests annotés montrent une amélioration reproductible. Si les preuves du graphe ne permettent pas de retrouver des passages pertinents et cités — ou si les coûts de maintenance et de latence dépassent le bénéfice — corrigez plutôt le découpage, les métadonnées ou le classement. Une personne autorisée doit confirmer toute action support importante.
 
-Je ne valide un Graph RAG que quand au moins environ 10 % des échecs d'eval proches de la prod sont clairement relationnels : arête manquante, mauvais saut ou entité orpheline. En dessous, corrige le chunking, les filtres, le reranking, ou ajoute une passe de retrieval. Les graphes servent à traiter des échecs relationnels répétés, pas à rendre une démo de RAG basique artificiellement plus chère.
+## À retenir
+
+- Le retrieval par graphe aide quand une question exige des liens documentés entre sources, pas seulement davantage de chunks.
+- Conservez la provenance, limitez le parcours et comparez la qualité des preuves à une référence sans graphe.
+- Gardez l’assistant support en lecture seule et confiez les changements importants à une personne.

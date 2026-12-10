@@ -1,67 +1,36 @@
+Un ticket indique que le client a vu deux débits de 48 $ sur sa carte et demande un remboursement. Le modèle peut renvoyer du JSON valide et le service suivant prendre malgré tout une mauvaise décision. Une validation fiable comporte trois contrôles distincts : la syntaxe, le schéma et le sens métier.
 
-Le modèle renvoie du JSON 95 % du temps. Les 5 % restants, il t’emballe la charge utile dans un petit paragraphe poli et ton job de fond explose à 2 h du matin.
+## Vérifier les données en trois étapes
 
-J’ai arrêté d’essayer de “mieux prompter” ça il y a un moment. Si la sortie alimente une écriture en base, un webhook ou une décision visible par un client, le modèle n’a pas le droit d’improviser la forme. Des fonctions comme [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs) sont le choix sain par défaut, parce qu’elles font respecter un JSON Schema et bloquent les clés obligatoires manquantes ou les valeurs d’enum absurdes. Je valide quand même dans l’app, parce que “ça colle au schéma de transport” et “c’est safe pour ma logique métier”, ce n’est pas du tout la même phrase.
+Commencez par parser le JSON. Si la réponse commence par « Voici le résultat », `JSON.parse()` doit échouer au lieu de deviner où débute l’objet. Traitez cela comme une erreur de format. Ensuite, validez la valeur parsée avec un schéma : clés obligatoires, types, enums, longueurs et propriétés inattendues. [Zod](https://zod.dev/basics) en TypeScript et [Pydantic](https://docs.pydantic.dev/latest/concepts/models/) en Python peuvent indiquer le champ invalide. Les fonctions comme [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs) aident à contraindre la forme ; gardez malgré tout un contrôle local à la frontière de l’application.
 
-C’est dans cette deuxième couche que les bugs se cachent. Un modèle peut très bien renvoyer `"priority": "urgent"` alors que ton système n’accepte que `low | medium | high`, ou te sortir un résumé vide qui reste techniquement une string. En TypeScript, je choisis [Zod](https://zod.dev/basics) parce que `.safeParse()` me donne la valeur parsée et l’endroit où ça casse d’un seul coup. En Python, [les modèles Pydantic](https://docs.pydantic.dev/latest/concepts/models/) me donnent le même contrat. Si je dois trancher, je préfère un schéma un peu ennuyeux à dix prompts soi-disant malins.
+Enfin, vérifiez les règles métier à partir de données fiables. Un schéma peut accepter `refund_requested: true` et deux montants signalés de 48. Il ne peut pas établir que le prestataire a réglé deux débits, qu’ils correspondent à la même commande ni que la politique autorise un remboursement automatique. Consultez les données de paiement pertinentes et appliquez des règles déterministes dans votre service. Si les données contredisent le ticket ou si la politique est ambiguë, transmettez le cas pour examen ; ne demandez pas au modèle de décider s’il peut contourner vos contrôles.
 
-La plupart des guides s’arrêtent à “valider l’objet” et esquivent la partie pénible : le flux de contrôle. C’est la validation qui décide de la suite. Est-ce que tu retentes une fois avec l’erreur exacte ? Est-ce que tu corriges localement un champ sans importance ? Est-ce que tu jettes la réponse et tu alertes quelqu’un ? Si tu sautes cette partie, tu n’as pas un pipeline, tu as une machine à sous avec une super DX.
-
-Quand je dois l’expliquer à une équipe, je dessine d’abord le pipeline pour éviter le grand classique du “bon, c’est invalide, mais on va sûrement s’en sortir quand même” :
-
-```mermaid
-flowchart TD
-  A["Générer la réponse"] --> B["Contrôle du schéma"]
-  B -->|Passe| C["Contrôle du contenu"]
-  B -->|Échoue| D["Nouvelle tentative avec prompt de correction"]
-  C -->|Passe| E["Utiliser la sortie"]
-  C -->|Échoue| D
-  D --> F{"Nombre max de tentatives atteint ?"}
-  F -->|Non| A
-  F -->|Oui| G["Fallback, erreur ou escalade humaine"]
-```
-
-Voilà la forme TypeScript que j’expédierais vraiment :
+Un petit schéma rend le deuxième contrôle explicite :
 
 ```ts
-import { z } from 'zod';
-
-const TicketSummary = z.object({
-  sentiment: z.enum(['positive', 'neutral', 'negative']),
-  category: z.enum(['billing', 'bug', 'feature', 'account']),
-  summary: z.string().min(20).max(280),
-  needsHuman: z.boolean(),
+const TicketClaim = z.object({
+  category: z.enum(['billing', 'account', 'bug']),
+  reportedAmounts: z.array(z.number().positive()),
+  refundRequested: z.boolean(),
 });
 
-export function parseTicketSummary(rawText: string) {
-  let json: unknown;
+const result = TicketClaim.safeParse(payload);
+if (!result.success) return { status: 'invalid_schema' };
 
-  try {
-    json = JSON.parse(rawText);
-  } catch {
-    throw new Error('LLM output is not valid JSON');
-  }
-
-  const parsed = TicketSummary.safeParse(json);
-
-  if (parsed.success) return parsed.data;
-
-  throw new Error(
-    `Invalid LLM output: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join(', ')}`
-  );
-}
+// Comparez result.data aux paiements et à la politique dans le code.
 ```
 
-J’aime aussi garder la boîte à outils de validation bien visible, parce que tous les échecs ne méritent pas le même marteau :
+L’objet contient une affirmation extraite d’un message, pas une autorisation de paiement. Utilisez des noms comme `reportedAmounts` pour que le code ultérieur ne confonde pas les déclarations du client et les valeurs confirmées du registre.
 
-| Stratégie                  | Quand l’utiliser                                                                                     | Outil / méthode                                                                    |
-| -------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Validation par schéma JSON | La sortie doit être consommée par du code et chaque champ compte vraiment                            | Structured Outputs, JSON Schema, Zod, Pydantic                                     |
-| Regex                      | Tu valides juste un motif étroit, comme un identifiant, une date ou un marqueur de citation          | Regex, motifs ancrés, contrôles de chaîne légers                                   |
-| LLM-as-judge               | La qualité reste floue et tu as besoin d’une grille sur le ton, l’utilité ou la couverture factuelle | Prompt d’évaluation avec rubrique, juge pairwise, model grader                     |
-| Contrôles à base de règles | Les règles métier sont déterministes et peu coûteuses à encoder                                      | Allowlists, bornes numériques, listes de termes interdits, assertions entre champs |
-| Revue humaine              | L’action est risquée, ambiguë ou trop chère à rater                                                  | File d’approbation manuelle, escalade support, revue analyste                      |
+## Décider quoi faire en cas d’échec
 
-Ensuite, les règles pratiques. Garde des schémas plus étroits que ton instinct ne le voudrait. Limite les tentatives à une ou deux, parce que “essaie encore” est une excellente façon de cramer des tokens et d’aller flirter avec les rate limits. Loggue la réponse brute quand le parsing échoue, mais nettoie les secrets avant que ça parte dans l’observabilité. Et si tous les champs finissent optionnels, c’est souvent ton prompt ou ton découpage de tâche qui essaie de te dire qu’il déteste la mission.
+La validation détermine aussi le flux de contrôle. Une erreur de syntaxe ou de schéma peut justifier une nouvelle tentative limitée avec une correction précise, si l’opération peut être répétée sans risque. Un échec de règle métier demande généralement des données fiables, une solution de repli ou une personne, pas une nouvelle requête qui demande au même modèle de faire mieux. Après le nombre prévu de tentatives, arrêtez et renvoyez une erreur claire ou transmettez le cas. Ne transformez jamais silencieusement un enum inconnu en catégorie voisine et ne laissez pas passer une charge invalide.
 
-Ma règle : si la sortie peut déclencher une action, valide-la avec un schéma et décide à l’avance du chemin d’échec. Si elle sert seulement à aider un humain à réfléchir, tu peux te détendre un peu. Dès qu’une mauvaise charge utile peut te réveiller à 3 h du matin, “on rattrapera ça plus tard” cesse d’être un plan sérieux.
+Choisissez le contrôle selon la question. Une regex peut vérifier un identifiant précis ; le code ordinaire convient aux limites déterministes et aux règles entre champs ; une personne doit examiner les ambiguïtés à fort impact. Un juge basé sur un LLM peut aider à évaluer des critères flous comme le ton, mais ne prouve ni l’exactitude des faits ni le respect de la politique. Journalisez assez d’éléments pour diagnostiquer les échecs tout en supprimant les données personnelles et secrets, puis testez les détails manquants, ambigus et contradictoires.
+
+## À retenir
+
+- Le parsing vérifie la syntaxe ; le schéma vérifie la forme ; la validation métier vérifie les règles et les faits faisant autorité.
+- Séparez les affirmations extraites par le modèle des données confirmées et des décisions d’autorisation.
+- Définissez les tentatives limitées et la solution de repli avant qu’une sortie invalide déclenche une action.

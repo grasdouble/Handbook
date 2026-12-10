@@ -1,12 +1,14 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { localizedBase, origin, publicPaths } from '../site.mjs';
+import { contextualLessonPaths, localizedBase, origin, publicPaths } from '../site.mjs';
 
 const library = JSON.parse(await readFile('src/generated/library.json', 'utf8'));
 const paths = publicPaths(library);
 const output = 'dist/client';
 await Promise.all([
-  ...paths.map((path) => access(join(output, path, 'index.html'))),
+  ...[...paths, ...contextualLessonPaths(library)].map((path) =>
+    access(join(output, path, 'index.html')),
+  ),
   access(join(output, '404.html')),
 ]);
 

@@ -1,27 +1,25 @@
+Une réponse peut citer le bon document support tout en ajoutant une affirmation qu’il ne contient pas. Cette leçon vous aide à vérifier la fidélité des affirmations d’un assistant support de connexion, sans la confondre avec le rappel de retrieval, l’exhaustivité de la réponse ou l’actualité des sources.
 
-La réponse semble soignée, cite le bon document, et glisse quand même une affirmation non fondée qui peut mettre votre équipe en difficulté. C'est le mode d'échec qu'on appelle vaguement « hallucination ». Dans un système RAG, je préfère un mot plus précis : fidélité.
+## Comparer les affirmations au contexte récupéré
 
-La fidélité (_faithfulness_) demande si les affirmations contenues dans la réponse sont réellement soutenues par les preuves récupérées. Pas vaguement alignées, pas émotionnellement plausibles — soutenues. C'est pour ça que je ne fais pas confiance aux validations globales de type pouce-levé. Elles ratent exactement ce qui casse les systèmes en production : une phrase confiante que le contexte n'a jamais justifiée.
+La fidélité demande si les affirmations factuelles générées sont soutenues par le contexte effectivement récupéré par le système. Décomposez la réponse en affirmations vérifiables au lieu de noter tout le paragraphe comme « bon ». Supposons qu’un ticket synthétique, en lecture seule, indique qu’une connexion bloque après le SSO et que l’assistant récupère un guide support daté. Si le guide soutient « le guide couvre la connexion fédérée » mais ne dit rien d’un verrouillage de compte, la première affirmation peut être étayée et la seconde ne l’est pas. Un identifiant de source à côté des deux phrases ne les rend pas toutes deux fidèles.
 
-Le meilleur modèle mental que je connaisse vient de [FactScore](https://arxiv.org/abs/2305.14251), qui décompose une génération en faits atomiques et vérifie si chacun est soutenu par une source fiable. C'est la bonne granularité. Une réponse peut être globalement utile et contenir quand même une affirmation inacceptable. Si vous ne scorez que la réponse en bloc, vous ne la verrez pas.
+Un score simple par affirmation est le nombre d’affirmations factuelles étayées divisé par le nombre total d’affirmations factuelles évaluées. Par exemple, deux affirmations étayées sur trois donnent 2/3. Si une réponse ne contient aucune affirmation factuelle, le ratio est indéfini ; signalez ce cas séparément. Précisez comment votre évaluateur traite les affirmations composées, les opinions et les énoncés impossibles à vérifier ; un changement de méthode de découpage change le dénominateur. L’article [FactScore](https://arxiv.org/abs/2305.14251) illustre l’évaluation de faits atomiques, et la [métrique de fidélité Ragas](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/faithfulness/) permet d’évaluer automatiquement le support dans le contexte récupéré. Considérez les scores de modèles comme des signaux à vérifier, pas comme des preuves infaillibles.
 
-Pour les boucles automatisées, la [métrique Ragas faithfulness](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/faithfulness/) est un bon point de départ car elle fournit des métriques de type fidélité que vous pouvez exécuter de manière répétée, et [TruLens](https://www.trulens.org/) est utile quand vous voulez lier la solidité des réponses aux traces et au contexte récupéré. J'utilise les deux de la même façon : juger le support au niveau de l'affirmation, puis inspecter les échecs avec les chunks originaux sous les yeux.
+## Distinguer les questions voisines
 
-Ce que la plupart des tutoriels passent sous silence : les citations ne sont pas des preuves. Un modèle peut mentionner un ID de source et quand même fabriquer l'affirmation réelle. Formater une citation est facile. L'alignement avec les preuves, c'est la partie difficile.
+La fidélité n’est pas le rappel. Le rappel compare les éléments pertinents récupérés à l’ensemble des éléments pertinents d’un corpus annoté ; la fidélité compare les affirmations de la réponse au contexte fourni au modèle. Si la procédure correcte n’a jamais été récupérée, la réponse peut être fidèle à un contexte incomplet tout en échouant à répondre à la question. À l’inverse, le retrieval peut inclure la bonne procédure et la réponse inventer une exception absente. Utilisez des annotations de retrieval pour le premier échec et une revue des affirmations pour le second.
 
-C'est pourquoi j'impose un contrat de réponse plus strict avant de mettre en production :
+La fidélité ne prouve pas non plus qu’une source soit actuelle, fiable ou correcte. Le modèle peut répéter fidèlement un guide produit périmé. Notez la date et la version du document, choisissez la source approuvée qui s’applique et évaluez l’actualité séparément. [TruLens](https://www.trulens.org/) peut relier des contrôles de groundedness aux traces de retrieval ; examinez le passage d’origine lorsqu’un contrôle signale une affirmation. Si le passage manque ou reste ambigu, l’assistant doit dire qu’il ne peut pas confirmer la réponse plutôt que de combler le manque par une supposition.
 
-```yaml
-generation_policy:
-  allow_inference_beyond_context: false
-  sentence_level_citations: true
-  answer_unknown_when_evidence_missing: true
-verification:
-  split_into_atomic_claims: true
-  mark_unsupported_claims: true
-  fail_if_unsupported_claim_rate_gt: 0.03
-```
+## Appliquer un protocole de revue sûr
 
-Cette politique semble sévère jusqu'à ce qu'on travaille dans un domaine où les erreurs ont des conséquences. Les outils de connaissance interne peuvent parfois tolérer un peu de dérive. Les systèmes juridiques, médicaux, financiers et de politique client ne le peuvent pas.
+Pour une petite évaluation, donnez aux personnes qui évaluent un ticket synthétique, les passages exacts récupérés et la réponse générée. Demandez-leur de marquer chaque affirmation factuelle comme étayée, contredite ou non établie par ces passages, et de noter la source et sa date. Comparez les alertes automatiques aux jugements humains pour les conseils support à conséquences importantes. L’assistant peut rechercher et résumer les documents dans un environnement en lecture seule ; il ne doit pas modifier les paramètres de connexion ni les comptes. Une personne autorisée confirme toute étape importante à l’aide de la procédure approuvée.
 
-Mon seuil est volontairement brutal : si les affirmations non soutenues dépassent quelques pourcents sur vos flux critiques, vous n'êtes pas « presque là ». Vous entraînez vos utilisateurs à ne plus faire confiance au produit, et ce dommage est bien plus difficile à réparer que la latence ou l'interface.
+N’adoptez pas un seuil universel d’affirmations non étayées tiré d’un exemple. Définissez une règle de release à partir de vos propres cas représentatifs et de votre tolérance au risque, et indiquez numérateur, dénominateur, règles de découpage et périmètre des sources. Le score reste ainsi interprétable et un changement de comportement de l’évaluateur ne se fait pas passer pour une amélioration produit.
+
+## À retenir
+
+- Vérifiez chaque affirmation factuelle dans le passage récupéré ; une citation seule n’est pas une preuve.
+- Fidélité, rappel du retrieval, exhaustivité et actualité des sources répondent à des questions différentes.
+- Si les preuves manquent ou sont périmées, dites-le et laissez les décisions importantes à une personne autorisée.

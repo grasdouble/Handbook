@@ -1,14 +1,29 @@
+An internal support assistant is asked how to sign in after a phone replacement. The policy changed last week, and the answer needs a source; training the model again is not the first choice. This lesson helps decide when retrieval-augmented generation (RAG) earns its extra moving parts and when a prompt or another approach is enough.
 
-You ship a chatbot, it answers from last month's docs, and nobody notices until someone follows the wrong instructions with complete confidence. That is the real reason to use RAG. I would not try to make the model "remember harder." I would give it a way to look things up.
+## Give changing knowledge a source
 
-RAG, short for Retrieval-Augmented Generation, means the system retrieves useful passages first, then asks the model to answer with those passages in view. The original [RAG paper](https://arxiv.org/abs/2005.11401) describes this as combining a language model with an external memory that can be updated without retraining the whole model. For a beginner, the practical takeaway is simpler: when the source changes, you update the source, not the model.
+RAG retrieves passages from a controlled collection and puts them in the model’s context for one answer. The source can be updated independently of the model, which is why the [original RAG paper](https://arxiv.org/abs/2005.11401) describes retrieval as external knowledge. For the sign-in question, the assistant can search the current, dated recovery guide rather than rely on what the model may have learned during training.
 
-That raises the next question: how does the system find the right paragraph inside hundreds of pages? It usually turns each chunk of text into an embedding, a list of numbers that represents meaning, as the [OpenAI embeddings guide](https://platform.openai.com/docs/guides/embeddings) explains. I think of embeddings as meaning coordinates. Two chunks about refunds should land closer together than a chunk about office plants. Not perfect, but much better than hoping a keyword search guesses your intent.
+This distinction matters for private or frequently revised material: internal procedures, support documentation, product notes, or policies. The model’s general language ability helps explain a passage, but it is not a live connection to the company’s handbook. A retrieved page gives a reviewer concrete details—the title, version, effective date, and passage used—rather than a merely plausible answer. Even with a source, an LLM can omit or misread details; see [LLM limitations](/en/llm-evaluation-limits/llm-limitations/).
 
-Those vectors need a home. A vector database stores the text, its metadata, and its vector so the system can run similarity search. [Weaviate](https://weaviate.io/developers/weaviate) describes this as storing objects and their vector embeddings for semantic search, and [Qdrant](https://qdrant.tech/documentation/) presents the same idea as vector search over unstructured data. You do not need to marry one product early, but I would absolutely pick a tool built for vector retrieval instead of inventing a homemade spreadsheet nightmare.
+## Choose it for evidence, not as a cure-all
 
-This is why RAG matters for private knowledge too. Contracts, support notes, policies, and product specs are usually outside the model's built-in knowledge. Retrieval, the step that fetches source passages, lets the model read your material at answer time. That is far more trustworthy than hoping the right sentence was buried somewhere in the model's original training, which is a great way to become confidently wrong.
+RAG is a good candidate when a large or changing document set contains the answer, when users need citations, or when access must follow document permissions. It works only if ingestion and retrieval preserve the right content. For example, an assistant should retrieve the current recovery guide for an allowed user, not an expired page or another team’s restricted material. Keep the synthetic ticket read-only and have a human confirm any account action; finding instructions is not authorization to carry them out.
 
-One caveat, because beginners deserve the honest version: RAG is not a magic "no hallucinations" switch. If the retrieved passage is outdated, contradictory, or irrelevant, the answer can still drift. Retrieval improves access to evidence. It does not clean bad evidence, rank weak chunks perfectly, or force the model to use them well.
+Retrieval is not automatically more accurate than a short prompt. A wrong, stale, incomplete, or unauthorized passage can steer the model badly, and the model can still overstate what it says. Keep provenance, verify that the index reflects the current source revision, and inspect the retrieved passage. If no approved passage answers, say that the collection does not establish an answer; a failed search does not prove the underlying claim false. Do not fill the gap with unsupported model memory.
 
-My rule of thumb is blunt: if the content changes more than a few times a year, lives in documents you control, or needs answers users can verify, use RAG. If you only have five stable answers on one page, skip the extra machinery.
+## Compare the simpler alternatives
+
+If the assistant needs only a few stable facts, put them in a prompt or a small curated lookup table. That avoids indexing machinery and makes the full context easy to review. If the main goal is a consistent style, response format, or task behavior, [fine-tuning](https://platform.openai.com/docs/guides/fine-tuning) may be relevant; it does not make changing private facts reliably available at answer time. A longer context can help when a person has already selected a small, known set of documents to compare in full; that narrower choice is the focus of *Long context vs RAG*.
+
+These approaches can coexist. A system can retrieve evidence and then ask a model to summarize it, or use a tuned model with retrieved current facts. Choose the simplest option that meets the need for freshness, source visibility, access control, and review. Do not add a vector database just because the term “RAG” is popular.
+
+## A practical decision
+
+For a sign-in question whose current answer lives somewhere in many dated guides, retrieval is useful because it finds and exposes the relevant source. For five stable help answers, a curated prompt is simpler. For a consequential change, neither option replaces human confirmation. Start with a few representative questions, inspect the retrieved passages, and check whether the final response makes only claims those passages support.
+
+## Key takeaways
+
+- Use RAG when answers need changing, private, or verifiable documents; check the retrieved source version.
+- Prefer a curated prompt for a small, stable set of facts; use tuning for behavior, not freshness.
+- Retrieval provides evidence, not truth or permission; when no approved passage supports an answer, say so instead of guessing.

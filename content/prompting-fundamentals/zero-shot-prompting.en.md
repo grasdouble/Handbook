@@ -1,32 +1,34 @@
 
-You ask for a short label, and the model sends back a tiny essay with opinions you never requested. That kind of wobble is common when you are starting out, and zero-shot prompting is the first fix I would try.
+Start with the support-ticket task from the previous lesson. The message is: “The dashboard is clear, but exporting my invoices gives an error.” You want one of four labels, but you have not shown the model any ticket-and-answer pairs.
 
-**Zero-shot prompting** means asking a model to do a task using instructions only, with no worked example in the prompt, which is how [Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies) introduces it. For a beginner, that is usually the calmest place to start because you can see what the instruction itself is doing.
+That approach is **zero-shot prompting**: ask the model to perform a task with instructions and task input, but without a worked example. “Zero-shot” does not mean “no context.” You still provide the ticket and define any rules the model needs. [Google’s prompting strategies](https://ai.google.dev/gemini-api/docs/prompting-strategies) distinguish this from prompting with examples.
 
-### Why zero-shot is the default
-
-For common tasks like summarizing, extracting fields, rewriting tone, or classifying obvious sentiment, a clear instruction often gets you far enough. [OpenAI](https://developers.openai.com/api/docs/guides/prompt-engineering) says GPT models benefit from explicit instructions about how to accomplish tasks, so I would spend effort on clarity before I start collecting examples.
-
-The catch is simple: zero-shot does **not** mean zero context. The [Anthropic overview](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) recommends defining success criteria before you tune prompts, and that advice saves beginners a lot of frustration. If you do not say who the answer is for, what to include, and what shape the output should take, the model fills the gaps on its own.
-
-### What a good zero-shot prompt looks like
-
-A **label** is just the short category name you want back, such as `positive` or `negative`. I like zero-shot because it stays readable. You can show it to a teammate and still recognize it as a normal instruction instead of a pile of prompt tricks.
-
-Before the model can follow a format, you need to name that format in plain language.
+## Try it without examples
 
 ```text
-Classify the sentiment of this customer message as positive, neutral, or negative.
-Reply with only one label.
+Classify the support ticket as Bug, Billing, Question, or Praise.
+Bug = a product feature fails; Billing = a charge or payment problem;
+Question = a request for information without a reported problem;
+Praise = positive feedback without a request or problem.
+If a product failure is reported, choose Bug even if the message also
+includes praise. Do not infer facts that are not in the ticket.
+Return only one label: Bug, Billing, Question, or Praise.
 
-Message:
-"The new dashboard is easier to use, but exports still fail half the time."
+Ticket: “The dashboard is clear, but exporting my invoices gives an error.”
 ```
 
-This works because the task is narrow, the allowed labels are explicit, and the output format is constrained. [Research on prompting strategies](https://arxiv.org/abs/2102.07350) shows that explicit task definitions improve model reliability, and this prompt does exactly that.
+The checkable expected output is `Bug`: the ticket reports a product function failing. There is no demonstration pair in the prompt. The instructions define what the labels mean, and the final ticket is the input to classify. Keeping those roles clear makes it easier to tell whether a later example actually helps.
 
-### When zero-shot starts to wobble
+Zero-shot is a sensible first attempt when the task and categories are familiar and can be stated plainly. It is also easier to inspect: if the result is wrong, you can revise a rule or add missing context without wondering whether an example introduced a pattern you did not intend. Clear constraints and explicit instructions are recommended in [OpenAI’s guide](https://developers.openai.com/api/docs/guides/prompt-engineering).
 
-Zero-shot gets shaky when the task depends on subtle style, custom labels, or edge cases, meaning awkward cases that sit near the boundary between two answers. "Classify this ticket as P1, P2, or P3" sounds simple until you notice that every team defines those labels a little differently.
+## Check the boundary, not just the easy case
 
-I take a clear stance here: do not keep stretching zero-shot once it starts missing the same pattern. What next: move to one-shot prompting if one clean example would settle the format, and move to few-shot prompting, where you provide a few examples, if the model misses the same kind of edge case twice.
+Before adding an example, try a second ticket with a known answer. For instance, “Does the basic plan include SSO?” should produce `Question`, not a paragraph or an invented answer about the plan. A request for information is not the same as a reported defect. If your model gives another format, tighten the output instruction. If your team uses different category definitions, include them in the prompt rather than assuming a demonstration will explain them.
+
+Zero-shot may be enough for a clear, repeatable task. It becomes less reliable when a team-specific label or subtle boundary is hard to explain. In that case, first make the decision rule explicit. If the rule is clear but the desired pattern or format still does not come through, try one clean worked example. For recurring edge cases, a few varied examples may be more informative than repeated wording changes. Test any revision on new messages; a prompt that handles one example is not evidence that it handles every ticket.
+
+## Key takeaways
+
+- Zero-shot uses instructions and task input, with no worked examples.
+- “No examples” does not mean “no context”: define labels and output.
+- Check a new known case before deciding whether examples are needed.

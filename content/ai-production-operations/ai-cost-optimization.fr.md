@@ -1,34 +1,23 @@
+Un assistant prépare des résumés de tickets de connexion. Un modèle moins cher réduit le prix de chaque appel, mais les équipes refusent davantage de brouillons et le modèle de secours intervient plus souvent. Pour savoir si vous économisez vraiment, mesurez le **coût par tâche acceptée** plutôt que le seul prix des tokens.
 
-Si la finance cite votre facture modèle avant que quelqu'un parle de latence, vous êtes déjà en retard. L'optimisation des coûts commence quand la même feature passe en staging puis explose en production, parce que chaque retry, fallback et fenêtre de contexte trop large s'additionne en silence.
+## Définir la réussite
 
-La première erreur consiste à suivre la dépense totale au lieu du coût par tâche réussie. Je ne validerais aucun changement de routage sans le même dashboard pour le taux de réponse acceptée, le taux de retry, le taux de fallback, le taux de cache hit et le taux de handoff humain. Le prompt caching côté fournisseur ne paie que si le préfixe reste stable et répété, et OpenAI explique dans [Prompt Caching](https://platform.openai.com/docs/guides/prompt-caching) que le chemin moins cher dépend d'une correspondance exacte du préfixe. Si vous ne pouvez pas isoler les requêtes chères qui finissent quand même en échec, vous n'optimisez rien.
+Pour cet usage, un brouillon est accepté si la personne qui le relit peut l’utiliser sans correction de fond. Convenez de cette règle avant l’essai. Divisez le coût total du parcours par le nombre de tâches acceptées. Comptez les appels, nouvelles tentatives et modèles de secours au numérateur, même si certains tickets n’aboutissent pas. Mesurez séparément le temps de relecture s’il n’entre pas déjà dans le coût. Fixez un taux d’acceptation minimal et suivez le délai de réponse : un prix plus bas ne doit pas masquer un service dégradé.
 
-Une fois les métriques honnêtes, centralisez la politique. Je mettrais le routage et le contrôle de dépense derrière une seule passerelle, pas dans le code produit. [LiteLLM routing](https://docs.litellm.ai/docs/routing) fournit load balancing, retries, fallbacks et stratégies fondées sur le coût au même endroit, tandis que [LiteLLM cost tracking](https://docs.litellm.ai/docs/proxy/cost_tracking) expose le suivi de dépense par clé, utilisateur et équipe. Ce montage fait deux choses utiles : il empêche les équipes de câbler des modèles premium en dur, et il vous laisse changer la politique sans redéployer cinq services.
+Prenons une comparaison fictive sur 1 000 tickets par configuration. La version de référence coûte 12 USD et produit 900 brouillons acceptés, soit environ 0,0133 USD chacun. La version moins chère coûte 10 USD et en produit 700, soit environ 0,0143 USD chacun. La facture baisse, mais le résultat accepté coûte plus cher et des brouillons utilisables ont été perdus. Ces chiffres illustrent le calcul, pas une économie attendue.
 
-Si le trafic est prévisible et assez élevé, les API hébergées cessent d'être le choix évident. [vLLM](https://docs.vllm.ai/en/latest/) est conçu pour du serving à haut débit avec continuous batching, prefix caching et quantization. Je ne prendrais cette voie que si l'utilisation reste assez stable pour garder les GPU occupés, parce que l'auto-hébergement sans taux d'utilisation élevé, c'est juste un hobby hors de prix.
+## Tester un levier à la fois
 
-Avant que quelqu'un demande une remise fournisseur, rendez la politique de coût exécutable.
+Si l’entrée coûte le plus, retirez l’historique répété qui ne sert pas au résumé et testez les cas qui dépendent d’un contexte ancien. Pour un préfixe de prompt fréquent, vérifiez les [conditions de mise en cache](https://platform.openai.com/docs/guides/prompt-caching) : le simple fait de répéter un appel ne le rend pas toujours éligible. Si un modèle plus petit convient aux cas simples, commencez par cette tranche. Recomptez les tentatives et les recours au modèle de secours sur le même jeu d’évaluation ; relisez un échantillon pour repérer les écarts de qualité.
 
-```yaml
-task: support-answer
-max_input_tokens: 6000
-preferred_tier: small
-upgrade_if:
-  - low_confidence
-  - premium_account
-cache_strategy: exact_prefix
-batch_if_latency_budget_seconds_gte: 300
-human_handoff_if_cost_usd_gt: 0.08
-```
+Pour une tâche de fond qui accepte l’attente, comparez l’[API de traitement par lots](https://platform.openai.com/docs/guides/batch) au traitement interactif, avec les tarifs et délais actuels. En auto-hébergement, comptez les heures d’accélérateur à un taux d’utilisation réaliste, périodes d’inactivité comprises. La quantification peut réduire la mémoire, mais modifier la précision et le débit : mesurez-les avant de compter une économie.
 
-Je garde aussi un tableau stupidement simple à côté de cette politique, parce que les débats sur les coûts deviennent flous dès que personne n'écrit noir sur blanc le compromis.
+## Prévoir le retour en arrière
 
-| Levier d'optimisation | Gain typique                                            | Compromis                                                                           |
-| --------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Downgrade de modèle   | 30–80 % sur le trafic éligible                          | Qualité de raisonnement en baisse et seuils de routage à régler plus finement       |
-| Compression de prompt | 10–40 % sur la dépense en tokens d'entrée               | Risque plus élevé de couper un contexte qui comptait en silence                     |
-| Caching               | 50–90 % sur les préfixes ou réponses répétées           | Invalidation, réponses périmées et fraîcheur moindre                                |
-| Batching              | Jusqu'à 50 % sur les jobs offline ou tolérants au délai | Délai de retour moins bon et moins de contrôle sur l'urgent                         |
-| Quantization          | 20–60 % sur le coût de serving auto-hébergé             | Possible baisse de qualité, plus d'évaluation et davantage de complexité de serving |
+Fixez un budget, un seuil de qualité et une condition de retour avant le déploiement. Associez l’usage et le résultat de chaque tâche sans recopier le ticket. Comparez des trafics comparables : davantage de tickets longs aujourd’hui suffit à changer la moyenne. Gardez la possibilité de rétablir la référence si la qualité ou le délai franchit le seuil convenu.
 
-Ce genre de politique est ennuyeux, donc efficace. Elle force les vraies questions : quels flux méritent un raisonnement premium, lesquels doivent réutiliser des préfixes mis en cache, et lesquels peuvent attendre dans une file asynchrone. Pour les jobs offline, je choisirais la [Batch API](https://platform.openai.com/docs/guides/batch) avant de retoucher le prompt, parce qu'OpenAI annonce 50 % de remise et un contrat clair : traitement asynchrone avec un délai maximal de 24 heures. Si votre revue hebdomadaire ne sépare pas le trafic interactif, le trafic batchable et le trafic auto-hébergé, laissez tomber les optimisations sophistiquées jusqu'à ce que cette séparation existe.
+## À retenir
+
+- Comparez le coût par résultat accepté, en comptant les échecs et les nouvelles tentatives.
+- Isolez une modification et suivez qualité, reprises et délai sur le même trafic.
+- Définissez une condition de retour avant de changer le traitement en production.

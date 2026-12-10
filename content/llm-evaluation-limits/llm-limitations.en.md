@@ -1,22 +1,25 @@
+A ticket summary can look polished and still mislead the support team. That is the central point about LLM limitations: a model can produce fluent text from the context it receives, but fluency does not prove that everything is accurate or that nothing important was left out.
 
-The frustrating part is not that an LLM gives bad answers all the time. It is that it can sound calm, helpful, and convincing right before it gets something important wrong. A **large language model (LLM)** is trained to predict likely next tokens, which are small chunks of text, one step at a time ([GPT-3 paper](https://arxiv.org/abs/2005.14165)). That training makes it excellent at producing language. It does not make it a built-in fact checker.
+## Separate evidence from guesses
 
-## Fluent is not the same as reliable
+Take the ticket again: the customer cannot sign in, requested two password resets, receives the emails, but the new password is rejected. They also mention an order that is waiting. A summary such as “The order is delayed because the account is locked” contains two claims that are not in the ticket: the delay and its connection to the account.
 
-That gap explains why beginners get surprised. If a model writes smoothly, we start treating it like a knowledgeable person. I would not do that. The [GPT-4 report](https://arxiv.org/abs/2303.08774) shows strong capabilities, but it also documents inaccurate and unreliable outputs. When a model invents a source or states a wrong fact with confidence, the problem is not attitude. The system is doing language generation, not guaranteed verification.
+This mistake is easy to miss because the sentence sounds coherent. An LLM generates text from learned patterns and available context; it does not automatically access the account or order history to confirm what it says. Even when given the source, a model can misread, omit, or rephrase a detail in a way that changes its meaning.
 
-That is why I would split tasks early. Drafting an email, rephrasing notes, or brainstorming titles are good fits. Tax advice, medical questions, exact calculations, or anything that must be current are not tasks I would trust without another check.
+## Make the summary checkable
 
-## More context helps, but only up to a point
+A useful instruction asks the model not to add facts and to flag what the source does not specify. For example: “Summarize the problem in two sentences. Separate facts in the ticket from unknowns. If the order’s status is not given, say it is unknown.” This can reduce guesses, but it is not a guarantee: the output still needs to be checked.
 
-Once people learn this first limit, the next instinct is to paste more material. Sometimes that helps, especially if you also give the model tools. Anthropic’s [tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) shows how a model can call external systems instead of guessing, and the [RAG paper](https://arxiv.org/abs/2005.11401) describes retrieval-augmented generation, or **RAG**, where the model answers from documents you provide.
+Compare each important claim with the original ticket. “Two resets were requested” is explicitly present. “The order is delayed” is not. “The password is rejected” describes the reported problem; it does not prove its cause. If information is missing, state that it is unknown rather than asking the model to guess.
 
-I still would not assume a huge prompt solves the problem. A **context window** is the amount of tokenized text the model can work with in one request. Even when the text fits, the model may still use some parts badly. [Lost in the Middle](https://arxiv.org/abs/2307.03172) found that long-context models often use information near the beginning or end better than information buried in the middle. My preference is smaller evidence, clearly labeled, over one giant paste.
+## Match verification to the use
 
-## Small prompt changes can change the result
+For an internal draft with no consequences, a quick check may be enough. If the summary triggers an account action, goes directly to a customer, or affects an important decision, a person should compare it with the source and consult authoritative systems. The higher the cost of an error, the less reasonable it is to rely on an LLM’s output alone.
 
-That leads to the last beginner shock: you ask twice and get two noticeably different answers. This behavior is common enough that providers themselves recommend testing prompts on real examples. The [OpenAI prompting](https://help.openai.com/en/articles/10032626-prompt-engineering-best-practices-for-chatgpt) guide recommends testing and iterating on prompts instead of assuming one wording is always best. So I would test the exact use case I care about, rather than trusting a model's reputation or a demo that succeeded under ideal conditions.
+Good evaluation does not depend on one successful demo. Test the kinds of tickets the team actually receives, including ambiguous messages, conflicting details, and missing information. Check separately that the summary keeps useful facts, does not invent new ones, and flags unknowns. Repeating the same prompt is not a substitute for this check: a convincing answer can change with slightly different wording.
 
-## What I would choose in practice
+## Key takeaways
 
-I would use an LLM as a fast first-draft engine and a patient explainer. I would not use it alone for high-stakes facts. My rule is simple: if being wrong would cost trust, money, or safety, the model should not be working without a source, a tool, or a human review.
+- Fluent text is not proof of accuracy; LLMs can omit or add details.
+- Compare important claims with the ticket and distinguish facts from unknowns.
+- Before important actions, check the source and involve a person or trusted system.

@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "document-indexing",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Indexation de documents",
         "description": "Apprendre à indexer des documents pour le RAG : parsing, embedding et stockage dans une base vectorielle"
@@ -22,7 +25,10 @@
     },
     {
       "id": "metadata",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Métadonnées",
         "description": "Utiliser les métadonnées pour améliorer le filtrage, le classement et la traçabilité dans les systèmes RAG"
@@ -34,7 +40,10 @@
     },
     {
       "id": "chunking",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Chunking",
         "description": "Comprendre les stratégies de chunking de documents et comment elles affectent la qualité de récupération dans les systèmes RAG"
@@ -46,7 +55,10 @@
     },
     {
       "id": "chunk-size",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Taille des chunks",
         "description": "Apprendre à choisir la bonne taille de chunk pour votre pipeline RAG et les compromis impliqués"
@@ -58,7 +70,10 @@
     },
     {
       "id": "overlap",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Chevauchement",
         "description": "Utiliser le chevauchement de chunks pour préserver le contexte et améliorer les résultats de récupération"
@@ -70,7 +85,10 @@
     },
     {
       "id": "document-cleaning",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Nettoyage de documents",
         "description": "Nettoyer et prétraiter les documents avant l'indexation pour améliorer la qualité des embeddings et la pertinence de récupération"
@@ -82,7 +100,10 @@
     },
     {
       "id": "hybrid-search",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Recherche hybride",
         "description": "Combiner la recherche vectorielle avec la recherche par mots-clés pour améliorer la pertinence et la couverture de récupération"
@@ -94,7 +115,10 @@
     },
     {
       "id": "reranking",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Reranking",
         "description": "Utiliser des modèles de reranking pour affiner les résultats de récupération et améliorer la pertinence de classement"

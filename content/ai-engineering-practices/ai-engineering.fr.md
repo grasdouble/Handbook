@@ -1,48 +1,25 @@
+Cette leçon vous aide à transformer une idée de fonctionnalité IA en une évolution produit limitée et exploitable. Prenons un assistant interne qui prépare des réponses aux demandes de connexion à partir d'une documentation datée et d'un ticket synthétique en lecture seule ; une personne confirme tout changement important.
 
-La démo passe le vendredi. Le lundi, la récupération est périmée, la latence a doublé, et personne n'est capable de prouver si le gain vient du prompt, du ranker ou du changement de modèle. C'est à ce moment-là que le jouet devient un problème d'ingénierie.
+## Définissez un résultat limité
 
-Mon réflexe est de découper le système en quatre coutures : récupération, passerelle, evals et décisions métier. La récupération va chercher le contexte. La passerelle absorbe les sémantiques de requête et d'outils propres à chaque fournisseur. Les evals décident si un changement mérite la production. Le code métier décide ce que l'utilisateur a réellement le droit de faire. Il suffit de comparer l'[API Responses](https://platform.openai.com/docs/guides/responses-vs-chat-completions) d'OpenAI et le [tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) d'Anthropic une fois pour comprendre que la passerelle n'a rien d'un luxe.
+Décrivez une interaction réussie avant de choisir un modèle ou un framework. Pour cet assistant, l'objectif est de rédiger une réponse concise, de citer le guide de connexion applicable et de signaler les incertitudes. Il ne réinitialise pas les identifiants, ne modifie pas les paramètres d'un compte et ne décide pas qui est autorisé. Ces limites rendent l'objectif vérifiable : le brouillon utilise le guide fourni, n'invente pas de règle et demande une revue lorsque le cas est ambigu.
 
-Cette séparation ne sert à rien si vous êtes incapables de bloquer une régression avant que les utilisateurs la trouvent. J'ajouterais des evals avant d'ajouter un autre fournisseur, parce que [OpenAI Evals](https://platform.openai.com/docs/guides/evals) rappelle la règle de production qui compte : tester les sorties contre des critères que vous contrôlez, puis comparer les changements au lieu de débattre au feeling.
+Utilisez un document fictif daté, par exemple « Guide de récupération de connexion, 2026-10-01 », et un ticket de test tel que `TKT-SYN-014`. Remplacez les noms, adresses e-mail, jetons et identifiants de compte par des valeurs synthétiques avant leur insertion dans un prompt ou un système d'observabilité. Un flux réaliste ne nécessite pas de données client réelles.
 
-Une passerelle a quand même besoin d'une implémentation ennuyeuse. [LiteLLM](https://docs.litellm.ai/) devient utile quand il faut du routage, des retries et du contrôle de dépense entre fournisseurs. Je n'auto-hébergerais rien pour me donner un air malin. [vLLM](https://docs.vllm.ai/) devient rationnel quand le débit, la latence ou la localisation des données justifient la facture opérationnelle.
+## Séparez le produit de ses dépendances
 
-Quand je dois expliquer vite la stack de production, je la dessine comme ça.
+L'application destinée au personnel doit rester responsable de l'identité, des autorisations, du consentement et de l'étape de revue finale. Un composant de recherche peut fournir uniquement les documents autorisés pour cette tâche, avec leur titre et leur date de révision. Un adaptateur de modèle peut envoyer le contexte minimal et caviardé au modèle choisi, puis renvoyer un brouillon et ses sources. Le code applicatif valide ce résultat et l'affiche ; il ne traite pas le texte généré comme une autorisation d'agir.
 
-```mermaid
-flowchart TD
-  A["Couche données\névénements bruts, documents, features"] --> B["Couche modèle\nmodèles de base, adapters, jeux d'evals"]
-  B --> C["Couche API et orchestration\npasserelle, routage, outils, retries"]
-  C --> D["Couche application\nparcours produit, permissions, UX"]
-  D --> E["Couche monitoring\ntraces, evals, coût, signaux d'incident"]
-```
+Cette séparation est plus utile que des appels propres à chaque fournisseur dispersés dans les écrans et les règles métier. Elle rend aussi les échecs visibles : une documentation manquante peut produire un état clair « revue nécessaire » plutôt qu'une réponse inventée. Si un flux ultérieur propose un changement important de compte, une personne doit examiner la proposition et la confirmer explicitement dans le parcours produit habituel et autorisé. Le modèle ne reçoit aucun outil capable de modifier un compte. Les formats des fournisseurs diffèrent : l'[API Responses d'OpenAI](https://platform.openai.com/docs/guides/responses-vs-chat-completions) et le [guide Anthropic sur l'utilisation des outils](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) illustrent l'intérêt d'isoler ces sémantiques dans un adaptateur.
 
-Le monitoring apparaît à la fin du schéma, mais en vrai il doit surveiller toutes les couches, sinon la stack vous raconte des histoires.
+## Comparez les évolutions
 
-Je veux aussi des frontières de rôle claires avant que l'organigramme ne se mêle de la technique.
+Conservez quelques cas synthétiques couvrant des questions de connexion courantes, des consignes périmées, des sources absentes et des demandes ambiguës. Pour chaque changement, formulez la question évaluée : un nouveau prompt améliore-t-il les brouillons fondés sur les sources sans affaiblir l'étape de revue ? Réutilisez les mêmes exemples pour comparer les versions et inspectez les sorties en plus d'un score global. Une modification de prompt, une mise à jour de la recherche et un changement de modèle sont des variables distinctes ; les changer ensemble rend le résultat difficile à expliquer. Le [guide OpenAI Evals](https://platform.openai.com/docs/guides/evals) est une référence utile pour comparer selon des critères explicites.
 
-| Rôle              | Ce que j'attends qu'il porte                                                                         | Ce que je ne veux pas lui laisser                                         |
-| ----------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| AI Engineer       | Contrats de prompt, orchestration, branchement des evals, garde-fous et comportement en prod         | Pipelines de données brutes ou priorisation produit                       |
-| ML Engineer       | Choix des modèles, fine-tuning ou adapters, méthode d'évaluation hors ligne et arbitrages de qualité | Permissions applicatives, parcours UX ou contrôle des coûts provider      |
-| Data Engineer     | Pipelines d'ingestion, fraîcheur documentaire, feature stores et qualité des données de retrieval    | Itération sur les prompts ou sémantique d'outils propre à chaque provider |
-| Platform Engineer | Fiabilité de la passerelle, secrets, quotas, traces, déploiement et rollback                         | Formulation du cas d'usage, critères d'acceptation ou texte de policy     |
-| Product           | Impact utilisateur, niveau d'automatisation, niveau de revue et attentes sur le kill switch          | Détails SDK, logique de retry ou tuning d'index vectoriel                 |
+Pour une première fonctionnalité, choisissez l'architecture la plus simple qui répond aux besoins convenus en matière de produit et de confidentialité. N'ajoutez une passerelle, un second modèle ou un traçage élaboré que si une exigence formulée le justifie. Gardez un moyen de désactiver la génération de brouillons et de revenir au processus manuel documenté. La préparation à l'exploitation ne promet pas une réponse toujours rapide ou correcte ; elle permet de repérer l'incertitude, de protéger les données et de rétablir un fonctionnement sûr.
 
-Avant que le deuxième modèle n'arrive, verrouillez le contrat sur quelque chose que les équipes produit ne peuvent pas contourner par accident.
+## À retenir
 
-```ts
-type AiRequest = { task: 'support' | 'search'; input: string; tenantId: string };
-type AiResult = { answer: string; citations: string[]; traceId: string };
-
-export async function runAiTask(req: AiRequest): Promise<AiResult> {
-  const docs = await retrieval.fetch(req);
-  const completion = await modelGateway.generate({ req, docs });
-  await evaluations.record({ req, completion });
-  return decisionLayer.format(completion);
-}
-```
-
-L'autre chose que je refuse de sacrifier, c'est le traçage. Si une réponse ne peut pas être rattachée à une [trace](https://opentelemetry.io/docs/concepts/signals/traces/), à une version de prompt, aux documents récupérés et à un résultat d'eval, vous ne corrigerez jamais un incident assez vite pour tenir un SLA.
-
-Ma règle est simple : restez sur un seul modèle hébergé tant que les changements de fournisseur n'arrivent pas plus d'une fois par trimestre ou qu'une contrainte dure de latence ou de localisation des données ne vous y force pas. Si vous ne savez pas comparer des variantes avec des traces et des evals, ajouter un deuxième modèle est juste une façon plus lente de perdre vos week-ends.
+- Définissez un résultat utilisateur et les actions que l'assistant ne doit jamais effectuer.
+- Gardez l'identité, les autorisations et la confirmation dans l'application, pas dans le texte généré.
+- Utilisez des exemples synthétiques pour comparer un changement à la fois.

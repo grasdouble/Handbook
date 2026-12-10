@@ -1,43 +1,25 @@
+Evaluate a support RAG system by locating where useful evidence is lost or misused: source selection, retrieval ranking, context assembly, or answer generation. Treat each stage as a separate diagnostic question; an overall score can hide the component that needs attention.
 
-You do not notice a weak RAG system during the demo. You notice it after release, when one indexing tweak drops answer quality, another prompt change adds hallucinations, and nobody can prove which layer failed first. That is why I would never accept a single release score for RAG.
+## Separate retrieval from answer quality
 
-Start by splitting the problem the way [Azure Foundry](https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/rag-evaluators) and [Bedrock metrics](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-evaluation-metrics.html) do: retrieval quality, grounded generation, and end-to-end usefulness are different failure surfaces. If you mix them, the team will optimize the cheapest metric and miss the one breaking the SLA.
+Use a synthetic, read-only sign-in ticket and dated support documents. For each query, record the approved source and revision, the relevant chunks or documents, and the final context passed to the model. Keep the judged unit and labels consistent through comparisons. Include questions across languages, document ages, and missing-evidence cases; do not let an easy successful path stand in for the workflow.
 
-For offline regression work, I would pick [Ragas faithfulness](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/faithfulness/) first because it gives you a direct check on whether the answer is actually supported by retrieved context. That solves the next real problem: most teams test only easy queries. I would build the eval set from failure modes instead, including stale content, permission gaps, near-duplicate chunks, internal jargon, multi-hop questions, and prompts where the correct answer is an explicit refusal.
+Read retrieval and answer results side by side, not as interchangeable scores. Use recall to ask whether labeled evidence enters the results and precision to inspect the returned list, keeping the unit and cutoff from the corresponding lesson. Then inspect the exact assembled context and assess factual claims against it for faithfulness. A retrieval miss, context-assembly miss, and unsupported answer require different fixes.
 
-Once the dataset is hostile enough, screenshots stop being useful. [TruLens tracing](https://www.trulens.org/component_guides/instrumentation/) is the right move when you need to inspect retrieved context, intermediate steps, and evaluation targets inside the same execution flow. Pair that with [OTel GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) so latency, token usage, and failure spans are captured with standard conventions instead of whatever your current vendor happens to expose.
+## Locate the failing stage
 
-When I need the release contract on one screen, this is the scorecard I actually want to see:
+If a relevant source is absent from candidate results, inspect corpus coverage, query handling, filters, chunk boundaries, and retrieval recall. If useful passages appear but distractors dominate the shortlist, examine ranking and precision. If correct evidence is retrieved but omitted or truncated before the model sees it, investigate context assembly. If evidence is present yet the answer adds an unsupported claim, inspect answer generation and policy. A supported answer based on an outdated guide is a source-selection or freshness problem, not faithfulness alone.
 
-| Metric                | What it measures                                                    | Target                                                  | Tool                                            |
-| --------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| `recall@k`            | Whether the right evidence shows up somewhere in the top-k          | High enough that gold chunks usually appear by `k=10`   | Labeled retrieval evals, Ragas, vendor KB evals |
-| `precision@k`         | How much of the top-k list is actually useful                       | Keep the top 5 mostly relevant so context is not wasted | Ragas, labeled retrieval set                    |
-| `faithfulness`        | Whether the answer is supported by retrieved context                | Never drop below the agreed release floor               | Ragas, DeepEval, rubric-based judge             |
-| `answer relevance`    | Whether the answer addresses the user question directly             | Stable or improving on the hard eval set                | Ragas, LLM judge                                |
-| `context utilization` | Whether the model uses the supplied evidence instead of freelancing | Investigate any answer that ignores retrieved context   | TruLens traces, manual trace review             |
-| `latency`             | End-to-end speed under realistic load                               | Keep p95 inside the SLA                                 | OTel GenAI, tracing backend                     |
+Compare failures by question family, language, source revision or age, and access filter. For each failed query, use a trace or run record to verify which source IDs and passages were retrieved and what exact context reached the model; a citation or final answer cannot reveal an omitted passage. Do not compensate for poor retrieval by blindly enlarging context or rewriting the answer prompt.
 
-Before you argue about release readiness, write the contract down:
+## Trace evidence through one run
 
-```yaml
-eval_layers:
-  retrieval:
-    - recall_at_10
-    - precision_at_5
-    - index_freshness
-  generation:
-    - faithfulness
-    - answer_relevance
-    - refusal_quality
-  operations:
-    - p95_latency
-    - cost_per_answer
-    - trace_coverage
-release_rule:
-  block_if_any_critical_metric_regresses: true
-```
+A useful diagnostic record includes a privacy-safe synthetic ticket, expected source and revision, retrieval result list, assembled context, generated answer, and the stage judged to have failed. This lets a reviewer locate the point of loss without retaining raw support content. Instrumentation can connect these artifacts but is not itself a quality score; limit access and retention to the approved evaluation workflow.
 
-If you want that contract to survive production pressure, run the same evals in CI. I would use [DeepEval CI](https://www.confident-ai.com/docs/llm-evaluation/unit-testing-cicd) when the team wants regression checks to block merges instead of living in a dashboard nobody opens. Ownership still needs to stay explicit: retrieval metrics belong to retrieval owners, groundedness belongs to whoever changed prompts or policies, and latency plus cost belong to platform.
+Route findings to the owner of the failing component: content or corpus owners for stale or incomplete guidance, retrieval owners for ranking, filter, or chunking misses, and response or policy owners for unsupported claims despite available evidence. Keep the assistant read-only for support tasks; an authorized person handles any consequential account action.
 
-My rule is simple: block the release if faithfulness drops below the agreed floor, if p95 latency breaks the SLA, or if trace coverage falls low enough that failures stop being explainable. If a change cannot name the metric it should improve, the threshold it must preserve, and the rollback trigger, it is not ready.
+## Key takeaways
+
+- Keep one judged unit and a versioned evidence trail from source through final model context.
+- Use retrieval diagnostics for missing or noisy evidence, and faithfulness review for unsupported answer claims.
+- Assign each failure to corpus, retrieval, context assembly, or answer owners before changing the wrong stage.

@@ -1,12 +1,29 @@
+Quand un membre du personnel demande : « J’ai changé de téléphone ; comment me connecter ? », un assistant de support doit retrouver la consigne de récupération actuelle, pas inventer une réponse sûre d’elle à partir de données anciennes. Cette leçon explique ce que fait la génération augmentée par récupération (RAG), le parcours d’une demande et les cas où elle convient mieux qu’une modification du modèle.
 
-Vous avez mis en ligne un chatbot. Il répond avec aplomb, puis il invente une règle tarifaire modifiée hier. Ce genre d'erreur suffit à faire douter de toute la fonctionnalité.
+## Le principe : chercher, puis générer
 
-La réponse à ce problème, c'est ce que le [RAG paper](https://arxiv.org/abs/2005.11401) appelle le **Retrieval-Augmented Generation**. Le nom fait un peu universitaire, mais l'idée est très concrète : avant que le modèle réponde, le système va chercher des passages pertinents dans une source externe et les place dans le prompt. La **retrieval**, c'est l'étape de recherche. La **generation**, c'est l'étape d'écriture qui vient juste après. L'image que je choisirais, c'est celle d'un examen avec documents autorisés : le modèle rédige toujours la réponse, mais il peut ouvrir les bonnes pages avant de parler.
+Le RAG combine deux étapes. La **récupération** recherche dans une collection externe les passages utiles à la question. La **génération** fournit ces passages à un modèle de langage, qui rédige une réponse à partir d’eux. Le [papier fondateur sur le RAG](https://arxiv.org/abs/2005.11401) décrit cette association d’un générateur et de connaissances récupérées ; dans un produit, la collection peut contenir des pages d’aide datées ou des procédures internes approuvées.
 
-Pour rendre cette recherche possible, beaucoup d'équipes utilisent des [embeddings](https://platform.openai.com/docs/guides/embeddings), des vecteurs numériques qui placent les textes proches de sens près les uns des autres. La question de l'utilisateur est transformée de la même façon. Une bibliothèque de recherche comme [FAISS](https://faiss.ai/) peut alors comparer ces vecteurs et renvoyer les chunks les plus proches, c'est-à-dire de petits morceaux de documents, au lieu de relire chaque paragraphe un par un.
+Imaginez un assistant interne qui a accès aux guides de connexion publiés et à un ticket synthétique consultable en lecture seule. Une personne demande comment récupérer son accès après avoir remplacé son téléphone. Le système récupère la page actuelle sur la récupération du second facteur, inclut son titre, sa date et sa source dans le prompt, puis demande au modèle d’expliquer les étapes documentées. Une personne doit confirmer tout changement important au compte ; ni la récupération ni la génération ne l’effectuent.
 
-C'est l'erreur de débutant que je vois tout le temps : croire que le modèle va "connaître" un nouveau document dès qu'on l'a importé. Ce n'est pas comme ça que ça marche. Le RAG ne réentraîne pas le modèle. Il lui donne le bon contexte au moment de répondre. Si votre vrai besoin est d'obtenir un modèle qui respecte mieux un ton ou un format de sortie précis, j'irais regarder du côté du [fine-tuning](https://platform.openai.com/docs/guides/fine-tuning). Si votre besoin est d'accéder à des documents qui changent, je choisirais du RAG presque à chaque fois.
+## Ce qui se passe avant la réponse
 
-La partie délicate, et oui, c'est exactement celle que les tutos escamotent, c'est que le RAG n'aide que si la retrieval est bonne. Si le système remonte le mauvais chunk, le modèle peut quand même produire une réponse fausse avec beaucoup d'assurance. C'est pour cela que le chunking, les métadonnées, les droits d'accès et la qualité des sources comptent très tôt. Le chunking consiste à découper un long document en morceaux plus petits. Les métadonnées sont des étiquettes comme un titre, une zone produit ou une date. Les droits d'accès déterminent quels documents un utilisateur donné a le droit de récupérer. Rien de tout cela n'est très glamour, mais c'est là que la confiance se gagne ou se perd.
+Les documents sont préparés pour la recherche, souvent en découpant les pages longues en passages appelés **chunks**, puis en ajoutant des métadonnées comme le produit, la langue, la date ou le périmètre d’accès. Avec une recherche sémantique, un [embedding](https://platform.openai.com/docs/guides/embeddings) représente chaque passage par un vecteur ; la question est représentée de la même façon, et un moteur cherche les candidats proches. D’autres méthodes de récupération s’appuient sur les termes exacts. Le modèle reçoit seulement les passages sélectionnés : il n’absorbe pas automatiquement tous les documents.
 
-Ma règle de base est assez nette : utilisez du RAG quand la réponse doit venir de documents qui changent, restent privés ou doivent pouvoir être cités. Évitez-le quand cinq faits courts et stables tiennent déjà proprement dans le prompt.
+Le texte récupéré est une preuve à examiner, pas une garantie de vérité. Si l’index contient encore la consigne de l’an dernier, si la personne n’a pas les droits requis, ou si le paragraphe pertinent a été séparé de sa réserve, la réponse peut être fausse. Conservez la provenance et les dates, appliquez les droits d’accès pendant la recherche et autorisez l’assistant à dire que les passages fournis ne répondent pas à la question.
+
+## Ce que le RAG n’est pas
+
+Le RAG ne réentraîne pas le modèle et ne lui apprend pas durablement un nouveau fait. Mettre à jour la source et répercuter cette mise à jour dans l’index modifie ce qui peut être récupéré ; cela ne change pas les paramètres du modèle. Si une équipe veut un ton ou un format de sortie plus régulier, le [fine-tuning](https://platform.openai.com/docs/guides/fine-tuning) peut agir sur ce comportement, mais ne remplace pas la recherche de la politique du jour. Quelques faits stables peuvent simplement être placés dans un prompt soigneusement maintenu.
+
+Le RAG ne supprime pas non plus les hallucinations. Le modèle peut mal interpréter une preuve correcte, et une réponse plausible peut aller au-delà de ce que les passages permettent d’affirmer. Pour les consignes de connexion, citez la page datée et demandez à une personne de confirmer les changements importants au lieu de les déclencher automatiquement.
+
+## Quand l’utiliser
+
+Choisissez le RAG si les réponses dépendent de documents contrôlés qui changent, sont privés ou doivent pouvoir être vérifiés. Il est particulièrement utile quand le fait pertinent se trouve dans un ensemble de documents et qu’on ne peut pas nommer le document à l’avance. Évitez un service de récupération pour quelques faits courts et stables qui tiennent clairement dans un prompt. Dans les deux cas, vérifiez que la source est actuelle, que la personne a le droit de la consulter et que la réponse reste dans les limites des preuves.
+
+## À retenir
+
+- Le RAG récupère des passages, puis les fournit au modèle pour rédiger une réponse.
+- Il apporte du contexte au moment de la réponse ; il ne modifie pas l’entraînement.
+- La récupération facilite l’accès aux preuves, sans garantir leur exactitude ni le jugement du modèle.

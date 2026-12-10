@@ -1,12 +1,23 @@
+To summarize a sign-in ticket, a support assistant needs the symptom, the steps already tried, and their results. It usually does not need the customer’s email address, an attachment, or an account identifier. This lesson shows how to follow the data, reduce what the assistant receives, and check where the rest might persist.
 
-A customer pastes a passport scan or a medical note into your AI feature and suddenly the nice demo feels risky. That is the moment I stop thinking about AI magic and start thinking about data movement.
+## Follow the data
 
-For a beginner, I would translate privacy into three plain questions: where does the text go, how long is it kept, and who can see it? The moment you call an external model API, you cross a trust boundary, which simply means the data leaves the system you directly control. [OpenAI data controls](https://platform.openai.com/docs/guides/your-data) explain that API data is not used for training by default, while abuse monitoring logs can still be retained for up to 30 days and some features can store application state.
+Start with a synthetic ticket. Note where the text travels: the form, the application server, any search tool, the model, diagnostic traces, and the displayed response. Ask three questions at each step: who can read it, how long does it remain available, and who can delete it? Logs and backups matter as much as the main request.
 
-My default rule is strict: treat every prompt as sensitive until you have proved otherwise. Once a feature becomes useful, people paste names, invoices, contracts, support tickets, and sometimes things they really should not paste. That is why I would choose data minimization first. Send the smallest useful slice, then redact, meaning hide or remove identifiers such as names, emails, account numbers, and addresses.
+An external API adds a boundary: data leaves the environment your team directly controls. Read the terms for the product, account, and features you enable, such as the [OpenAI API data controls](https://platform.openai.com/docs/guides/your-data). A commitment not to use the data for training does not imply no storage or zero retention. Local execution can reduce some transfers, but you still need to protect access, traces, and backups.
 
-I also would not trust one catchy policy sentence from a vendor deck. [Anthropic data usage](https://docs.anthropic.com/en/docs/claude-code/data-usage) shows why: consumer and commercial terms differ, commercial use keeps the no-training default unless you opt in, and standard retention is documented separately from zero data retention options. That sounds fussy, but it is exactly the kind of detail that saves you from making a bad promise to legal or security.
+## Minimize data before sending it
 
-Sometimes the safest answer is local execution. [Ollama privacy](https://ollama.com/privacy) says local runs stay on your device, which can reduce exposure, but local does not mean carefree because logs, backups, and access control still exist. I would also keep the bigger risk map in view: [OWASP LLM Top 10](https://genai.owasp.org/llm-top-10/) treats sensitive information disclosure as a core LLM application risk, so I recommend classifying data before you ship anything: public, internal, sensitive, restricted.
+Instead of forwarding the full free-text field, build an input from facts that matter: “Sign-in failed. Two resets were requested. The emails arrived. The new password was refused.” Leave out unnecessary attachments and do not forward secrets or reset tokens. If the team needs to locate the ticket, keep its reference in the support system when the model does not need it.
 
-If you cannot answer three questions for one prompt path, do not ship that path for sensitive data yet: what leaves your system, how long it stays, and who can retrieve it.
+Replacing an identifier with a code can reduce disclosure but does not necessarily make a record anonymous. If a lookup table can identify the person again, it may be pseudonymization. Encryption in transit and at rest protects data against some access, but it does not replace deletion or permission to read the data after decryption.
+
+## Check traces too
+
+Send a test ticket with a marked synthetic identifier and a useful symptom. Check that the symptom survives in the summary but the identifier does not appear in model input or ordinary logs. Keep a request identifier and a status code instead. If a diagnostic mode needs more detail, restrict access, enable it only briefly, and define deletion before you use it.
+
+## Key takeaways
+
+- Map access, retention, and deletion at every step, including systems outside the model.
+- Send the facts the task needs rather than the entire ticket.
+- Verify minimization with a synthetic record; encryption, pseudonymization, and deletion solve different problems.

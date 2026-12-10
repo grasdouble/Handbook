@@ -1,96 +1,31 @@
+After this lesson, you should be able to separate the decisions hidden behind a generation “preset.” A support assistant might need to return a two-sentence summary and a proposed next step for each ticket. That requires an output format, enough room to finish, a stopping rule, and—only if relevant—a choice about how the next token is selected. These controls solve different problems.
 
-When a response starts as clean JSON and ends as half a sentence, the prompt is rarely the first suspect. The real mess is often a preset copied from another provider, where the same knob changed name, casing, or behavior.
+## Decide what the output must satisfy
 
-## Start by mapping the knobs before tuning them
+Start with the contract. If a downstream system needs fields such as `summary` and `next_step`, use a supported structured-output or schema feature and validate the result. A stop string can end generation when a marker appears; it does not guarantee valid JSON, complete fields, or a correct answer. Keep policy and safety checks separate from decoding settings.
 
-My bias is intentionally boring: set the output cap explicitly, set temperature explicitly, and leave the rest alone until you can name the failure. [Responses API](https://platform.openai.com/docs/api-reference/responses/create) exposes `temperature`, `top_p`, `max_output_tokens`, and `stop`; [Messages API](https://docs.anthropic.com/en/api/messages) uses `temperature`, `top_p`, `top_k`, `max_tokens`, and `stop_sequences`; [GenerationConfig](https://ai.google.dev/api/generate-content#v1beta.GenerationConfig) moves the family under `generationConfig` with camelCase names such as `topP`, `topK`, `maxOutputTokens`, and `stopSequences`. Anthropic documents `temperature` defaulting to `1.0`, while Google says several sampling defaults vary by model, which is exactly why I set values myself when portability matters.
+Next set an output-token limit that leaves room for the expected response. A cap limits length and cost, but a cap that is too small can truncate a useful answer. Providers name this field differently—for example, `max_output_tokens` or `max_tokens`—and may count or constrain output differently. Check the API documentation for the exact model and request format.
 
-| Goal                        | OpenAI                       | Anthropic        | Google                                          | What I'd choose                                          |
-| --------------------------- | ---------------------------- | ---------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Reduce randomness           | `temperature`                | `temperature`    | `generationConfig.temperature`                  | Start here first                                         |
-| Trim the probability tail   | `top_p`                      | `top_p`          | `generationConfig.topP`                         | Leave it at `1` until temperature is not enough          |
-| Hard-limit candidate tokens | Not exposed in Responses API | `top_k`          | `generationConfig.topK` on models that allow it | Skip it unless the provider and model clearly support it |
-| Prevent clipped answers     | `max_output_tokens`          | `max_tokens`     | `generationConfig.maxOutputTokens`              | Always set it on purpose                                 |
-| Stop on a marker            | `stop`                       | `stop_sequences` | `generationConfig.stopSequences`                | Treat it as a soft boundary, not a validator             |
+Only then consider sampling. Temperature changes how concentrated or spread out token selection is overall. Top-p keeps a probability-mass-based candidate set, while top-k caps the candidate set by count. They are complementary ways to shape the available choices, not three names for one “creativity” slider. Most workflows should begin with the provider’s default sampling behavior, then change one supported control only when a repeatable output problem calls for it. The [temperature](https://platform.openai.com/docs/api-reference/parameter-details), [top-p](https://platform.openai.com/docs/api-reference/parameter-details), and [Transformers generation](https://huggingface.co/docs/transformers/main/en/generation_strategies) guides explain these controls in their respective APIs.
 
-## The first real trap is provider compatibility
+## Diagnose the failure before tuning
 
-The nastiest surprise right now is Anthropic model compatibility, not theory. [Messages examples](https://docs.anthropic.com/en/api/messages-examples) notes that Claude Opus 4.7 and later return a 400 if you send non-default `temperature`, `top_p`, or `top_k`. That is a good reminder to check model-specific notes before blaming your prompt, especially after a model swap.
-
-If you are wondering which knob to touch first, this is the tiny triage map I actually use:
+For the ticket assistant, a cut-off summary points first to the output cap or a stop condition. Invalid structure points to the schema and validator, not a more restrictive sampler. A wrong or unsupported next step points to the source facts, instructions, or application checks. If the answer is valid and grounded but varies more than the use case allows, then test a sampling control.
 
 ```mermaid
 flowchart TD
-    A[Bad output] --> B{Failure mode}
-    B -->|Clipped| C[Raise output cap]
-    B -->|Too random| D[Lower temperature]
-    B -->|Format drift| E[Use schema before stop]
-    B -->|Provider swap| F[Rename fields and set values]
+  A[Name the failure] --> B{What failed?}
+  B -->|Cut off| C[Review output cap and stop rule]
+  B -->|Wrong structure| D[Use schema and validation]
+  B -->|Unsupported claim| E[Check evidence and instructions]
+  B -->|Unwanted variation| F[Test one sampling control]
 ```
+This flow separates format, length, evidence, and sampling problems before a setting is changed.
 
-## Safe starter presets
+Parameter names, ranges, defaults, and model support vary across providers; [OpenAI Responses](https://platform.openai.com/docs/api-reference/responses/create), [Anthropic Messages](https://docs.anthropic.com/en/api/messages), and [Google GenerationConfig](https://ai.google.dev/api/generate-content#v1beta.GenerationConfig) document their own interfaces. After switching models, recheck compatibility instead of carrying a preset over by name alone.
 
-If I want a stable first pass on OpenAI, I start with the smallest boring preset that can still finish the answer.
+## Key takeaways
 
-```js
-import OpenAI from 'openai';
-
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
-const response = await client.responses.create({
-  model: 'gpt-5',
-  input: 'Return one product title and one sentence of description.',
-  temperature: 0.2, // First knob to touch for more stable wording
-  top_p: 1, // Leave nucleus sampling alone until you can name the problem
-  max_output_tokens: 120, // Prevent clipping without paying for rambling
-  stop: ['\n\n'], // Optional soft boundary, not a schema guarantee
-});
-
-console.log(response.output_text);
-```
-
-If I need the Anthropic version, I keep the same intent but rename the cap and the stop field.
-
-```js
-import Anthropic from '@anthropic-ai/sdk';
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-const message = await client.messages.create({
-  model: 'claude-sonnet-4-5',
-  max_tokens: 120, // Same job as max_output_tokens on OpenAI
-  temperature: 0.2, // Anthropic documents 1.0 as the default
-  top_p: 1, // I leave this alone unless I can explain the tail problem
-  stop_sequences: ['\n\n'], // Custom stop strings if you really need them
-  messages: [{ role: 'user', content: 'Return one product title and one sentence of description.' }],
-});
-
-console.log(message.content[0].text);
-```
-
-Gemini is the one that trips people most often, so I say the awkward part out loud: in the REST API this lives under `generationConfig`, and in the JavaScript SDK you pass it as `config`.
-
-```js
-import { GoogleGenAI } from '@google/genai';
-
-const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
-const response = await client.models.generateContent({
-  model: 'gemini-2.5-flash',
-  contents: 'Return one product title and one sentence of description.',
-  config: {
-    temperature: 0.2, // Same intent, different nesting
-    topP: 1, // CamelCase and model-dependent defaults
-    maxOutputTokens: 120, // Same safety net as the other providers
-    stopSequences: ['\n\n'], // Optional boundary marker
-  },
-});
-
-console.log(response.text);
-```
-
-When strict structure matters more than stylistic freedom, I pick a schema over a stop string every time. [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs) makes refusals and schema mismatches easier to detect in automations, which is safer than hoping a delimiter never appears in the text.
-
-Longer caps, retries, and wide tuning sweeps all spend tokens, so keep an eye on [rate limits](https://platform.openai.com/docs/guides/rate-limits) before turning parameter tuning into a slot machine.
-
-If you are changing more than one sampling knob at once, stop there: set the cap, set temperature, and if that still does not explain the failure, switch to schemas or a different model instead of inventing a bigger preset.
+- Format, length, stopping, and sampling are separate decisions; match each control to its failure mode.
+- A stop marker is not a schema validator, and a token cap can truncate an answer.
+- Start with documented model defaults, change one supported control, and evaluate the result.

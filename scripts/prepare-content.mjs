@@ -4,6 +4,92 @@ import { fileURLToPath } from 'node:url';
 
 const languages = ['fr', 'en'];
 const validDifficulties = new Set(['beginner', 'intermediate', 'advanced']);
+const reservedPathIds = new Set(['en', 'guides', 'learn', 'library']);
+
+function assertPublicId(id) {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || reservedPathIds.has(id)) {
+    throw new Error(`Invalid or reserved path ID: ${id}`);
+  }
+}
+
+function validatePathLessons(id, lessons, guides) {
+  if (!Array.isArray(lessons) || !lessons.length || new Set(lessons).size !== lessons.length) {
+    throw new Error(`Learning path ${id} must list distinct lessons in order`);
+  }
+  for (const lesson of lessons) {
+    if (!Object.hasOwn(guides, lesson)) {
+      throw new Error(`Learning path ${id} references an unpublished lesson: ${lesson}`);
+    }
+  }
+}
+
+function buildLearningPaths(configuration, categories, guides) {
+  const catalogIds = new Set(configuration.categories.flatMap(({ catalogs }) => catalogs));
+  const standaloneIds = new Set();
+  const topics = new Set(categories.map(({ id }) => id));
+  const standalonePaths = [];
+  for (const {
+    id,
+    topicId,
+    title,
+    description,
+    lessons,
+    featured,
+  } of configuration.learningPaths ?? []) {
+    assertPublicId(id);
+    if (catalogIds.has(id) || standaloneIds.has(id)) {
+      throw new Error(`Duplicate learning path ID: ${id}`);
+    }
+    if (!topics.has(topicId)) throw new Error(`Unknown published topic ${topicId} for path ${id}`);
+    if (languages.some((language) => !title?.[language] || !description?.[language])) {
+      throw new Error(`Learning path ${id} requires titles and descriptions in both languages`);
+    }
+    validatePathLessons(id, lessons, guides);
+    standaloneIds.add(id);
+    standalonePaths.push({
+      id,
+      topicId,
+      title,
+      description,
+      lessons,
+      ...(featured && { featured: true }),
+    });
+  }
+
+  const catalogLessons = configuration.catalogLessons ?? {};
+  const catalogPaths = new Map();
+  for (const { id: topicId, catalogs } of categories) {
+    for (const { id, title, description, guides: catalogGuides } of catalogs) {
+      let lessons;
+      if (Object.hasOwn(catalogLessons, id)) {
+        lessons = catalogLessons[id];
+        validatePathLessons(id, lessons, guides);
+      } else {
+        lessons = catalogGuides.map((guide) => `${id}/${guide.id}`);
+      }
+      catalogPaths.set(id, { id, topicId, title, description, lessons });
+    }
+  }
+  for (const id of Object.keys(catalogLessons)) {
+    if (!catalogPaths.has(id)) throw new Error(`Unknown published catalog for path ${id}`);
+  }
+
+  return [...standalonePaths, ...catalogPaths.values()];
+}
+
+function validatePrerequisites(prerequisites, guides) {
+  for (const [lesson, required] of Object.entries(prerequisites)) {
+    if (!Object.hasOwn(guides, lesson))
+      throw new Error(`Unknown lesson for prerequisites: ${lesson}`);
+    const seen = new Set();
+    for (const reference of required) {
+      if (reference === lesson || seen.has(reference) || !Object.hasOwn(guides, reference)) {
+        throw new Error(`Invalid prerequisite ${reference} for lesson ${lesson}`);
+      }
+      seen.add(reference);
+    }
+  }
+}
 
 function isDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -23,8 +109,7 @@ export async function buildLibrary(contentRoot) {
   for (const category of configuration.categories) {
     const catalogs = [];
     for (const catalogId of category.catalogs) {
-      if (catalogId === 'guides')
-        throw new Error('Catalog ID "guides" is reserved by the guides route');
+      assertPublicId(catalogId);
       const catalogRoot = path.join(contentRoot, catalogId);
       const catalog = await readJson(path.join(catalogRoot, 'catalog.json'));
       const publishedGuides = [];
@@ -99,7 +184,10 @@ export async function buildLibrary(contentRoot) {
     if (catalogs.length > 0) categories.push({ id: category.id, title: category.title, catalogs });
   }
 
-  return { library: { categories }, guides };
+  const learningPaths = buildLearningPaths(configuration, categories, guides);
+  const prerequisites = configuration.prerequisites ?? {};
+  validatePrerequisites(prerequisites, guides);
+  return { library: { categories, learningPaths, prerequisites }, guides };
 }
 
 export async function writeGeneratedContent({ contentRoot, projectRoot }) {

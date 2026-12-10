@@ -3,7 +3,7 @@ import type { Category, Difficulty } from './library';
 export const difficulties = ['beginner', 'intermediate', 'advanced'] as const;
 
 export type Filters = {
-  tags: string[];
+  topics: string[];
   difficulty: Difficulty[];
 };
 
@@ -16,7 +16,7 @@ function stringValues(value: unknown): string[] {
 
 export function normalizeFilters(search: Record<string, unknown>): Filters {
   return {
-    tags: stringValues(search.tags),
+    topics: stringValues(search.topics),
     difficulty: stringValues(search.difficulty).filter((item): item is Difficulty =>
       difficulties.some((level) => level === item),
     ),
@@ -24,15 +24,15 @@ export function normalizeFilters(search: Record<string, unknown>): Filters {
 }
 
 export function filterGuides(categories: readonly Category[], filters: Filters) {
-  return categories.flatMap((category) =>
-    category.catalogs.flatMap((catalog) =>
+  return categories.flatMap((category) => {
+    if (filters.topics.length > 0 && !filters.topics.includes(category.id)) return [];
+    return category.catalogs.flatMap((catalog) =>
       catalog.guides
         .filter(
           (guide) =>
-            filters.tags.every((tag) => guide.tags.includes(tag)) &&
-            (filters.difficulty.length === 0 || filters.difficulty.includes(guide.difficulty)),
+            filters.difficulty.length === 0 || filters.difficulty.includes(guide.difficulty),
         )
         .map((guide) => ({ category, catalog, guide })),
-    ),
-  );
+    );
+  });
 }

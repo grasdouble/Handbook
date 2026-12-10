@@ -1,62 +1,18 @@
+The assistant retrieves a whole sign-in chapter when the ticket asks about one recovery step. In this lesson, you will choose chunk size by testing whether a passage contains enough context to answer a real question without bringing unrelated material along; there is no universal token count to copy.
 
-Big chunks look great in a demo. You retrieve fewer rows, every match feels rich, and the prompt looks packed with context. Then real traffic lands, and the answer cites the wrong subsection, your prompt budget disappears, and one noisy page keeps outranking the paragraph users actually needed.
+## Set the unit before the limit
 
-My first bad instinct was to size chunks from the model limit. I do the opposite now. OpenAI bills embeddings by input token in the [embeddings guide](https://platform.openai.com/docs/guides/embeddings), so I count the corpus with the [tokenizer](https://platform.openai.com/tokenizer) before I pick any thresholds. The better question is simple: what is the smallest passage that can answer one user question without borrowing half the document?
+Begin with the semantic unit identified during chunking: perhaps one FAQ answer, a short guide section, or a complete explanation that spans adjacent paragraphs. Size is a limit applied after that boundary choice, not a substitute for it. A small passage can lose a condition that changes the answer; a large one can combine unrelated procedures and make citations vague. The [Cohere chunking guide](https://docs.cohere.com/page/chunking-strategies) contrasts content-independent and content-dependent approaches, while the [LlamaIndex node parser guide](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) describes sentence- and token-aware splitting. Use the tokenizer for the embedding model you actually run, not character count or another model's token estimate; the [OpenAI tokenizer](https://platform.openai.com/tokenizer) is useful when that is your chosen provider.
 
-That is why I choose the semantic unit first. Cohere's [chunking guide](https://docs.cohere.com/page/chunking-strategies) splits the problem into content-independent and content-dependent strategies, and that matches production nicely. API references usually want small sections. Transcripts usually need one speaker turn, or one short exchange, kept together. I only go larger when the answer genuinely spans more than one unit.
+Then define constraints: the model's maximum input, the prompt space reserved for instructions and the answer, and any provider request limits. Treat these as ceilings, not recommended chunk sizes. A chunk that fits the embedding endpoint can still be too large for retrieval to distinguish its useful sentence. Conversely, shrinking every passage to a tiny fixed number can multiply near-duplicates and split prerequisites from instructions. Keep each profile tied to a source type and a reason, rather than labeling one size “best for RAG.”
 
-Here is the profile map I would wire in before indexing a mixed corpus. Before I lock those defaults, I sanity-check them against a blunt trade-off table like this.
+## Compare on a small question set
 
-| Chunk Size | Tokens | Best For                                                       | Risk                                                                  |
-| ---------- | -----: | -------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Tiny       |   ~128 | Dense API references, short FAQs, atomic facts                 | Too little context, so related details get split apart                |
-| Small      |   ~256 | Product docs sections, concise how-tos, single speaker turns   | Explanations can break across chunks if the source rambles            |
-| Balanced   |   ~512 | General prose, knowledge base articles, most RAG defaults      | Neighboring subtopics start bleeding into the same retrieval hit      |
-| Large      |  ~1024 | Long narrative sections that genuinely need more room          | Prompt budget disappears faster and retrieval gets less precise       |
-| Very large |  ~2048 | Rare fallback for legal, policy, or deeply structured material | Expensive to re-embed and much easier to surface the wrong subsection |
+Make a test set from the dated sign-in guides and read-only synthetic tickets. Include a direct question about one step, a question whose answer depends on a nearby condition, and a question that should not match a neighboring recovery procedure. For each candidate profile, inspect the retrieved passage and citation, whether the expected source section appears in the shortlist, how much irrelevant text is carried forward, and the token cost. Record the same measures for each profile; do not infer a better setting from one attractive demo answer. Retrieval measures such as hit rate or reciprocal rank can help, but a person should also check whether the returned passage is precise and sufficient.
 
-```ts
-type ChunkProfile = {
-  targetTokens: number; // average size to aim for
-  maxTokens: number; // hard stop before resplitting
-  overlapTokens: number; // keep local context without cloning pages
-  splitOn: string[]; // prefer semantic boundaries first
-};
+Choose the smallest profile that preserves the required answer context and gives acceptable retrieval results for the test set. If the needed evidence falls beyond the configured candidate limit, first distinguish a sizing issue from poor boundaries, filters, or retrieval. If a single source section remains too long, split within its structure and keep its heading attached. Recheck when source formats, embedding models, prompts, or query patterns change. This decision is not permanent: store the profile or splitter version with the index so you can explain and reproduce what produced each passage. Size tuning should reduce irrelevant context without erasing the evidence a support specialist needs to verify the answer.
 
-const chunkProfiles = {
-  docs: {
-    targetTokens: 320,
-    maxTokens: 420,
-    overlapTokens: 40,
-    splitOn: ['\n## ', '\n### ', '\n\n'],
-  },
-  api: {
-    targetTokens: 180,
-    maxTokens: 260,
-    overlapTokens: 24,
-    splitOn: ['\n### ', '\n\n', '.\n'],
-  },
-  transcript: {
-    targetTokens: 260,
-    maxTokens: 340,
-    overlapTokens: 32,
-    splitOn: ['\nSpeaker ', '\n\n'],
-  },
-} satisfies Record<string, ChunkProfile>;
-
-export function shouldResplit(chunk: { tokenCount: number }) {
-  return chunk.tokenCount > 420;
-}
-
-export function canMerge(left: { accessScope: string }, right: { accessScope: string }) {
-  return left.accessScope === right.accessScope;
-}
-```
-
-Two shortcuts save me time. First, I keep overlap small on purpose. Enough to preserve a reference, not enough to repeat the same answer five times. Second, I never merge text across access boundaries. If public and restricted content land in the same chunk, retrieval can surface the wrong passage later even when your document-level permissions look correct.
-
-For implementation, I prefer splitters that expose structure and overlap directly instead of hiding everything behind one integer. LlamaIndex [node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) are a good example because they let you switch between sentence-aware and token-aware splitting without rewriting the ingestion pipeline.
-
-The operational trap is re-embedding a whole corpus with oversized chunks and calling it done. If you use OpenAI for embeddings, larger chunks burn more money and eat through [rate limits](https://platform.openai.com/docs/guides/rate-limits) faster during bulk re-indexing. I batch by chunk profile, keep retries idempotent, and inspect failed queries before I touch the entire dataset.
-
-My rule is blunt: start around 300 to 400 tokens for prose, 150 to 250 for API references, and keep transcript chunks to one speaker turn unless the answer routinely spans two. If the right answer needs `topK > 6`, go a bit bigger. If one retrieved chunk keeps containing two unrelated answers, cut it down.
+## Key takeaways
+- Start from a meaningful source unit; treat token limits as ceilings, not defaults.
+- Compare candidate profiles on representative questions and inspect both relevance and context.
+- Choose the smallest passage that preserves the evidence and can be retrieved reliably.

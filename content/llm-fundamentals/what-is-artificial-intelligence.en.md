@@ -1,49 +1,29 @@
+A support assistant receives a ticket and prepares a summary for the person who will reply. The ticket says:
 
-A chatbot writes a decent email, your phone unlocks with your face, and a music app seems to read your mood. Then every marketing page calls all of that "AI," and suddenly the word feels useless. If that has been annoying you, good. The annoying part is real: the label is broad, and beginners are usually handed slogans instead of a clean way to think.
+> Since Monday, I haven’t been able to sign in. I requested two password resets: the emails arrive, but the new password is rejected. I also have an order waiting.
 
-### AI is a label, not an explanation
+The assistant might summarize it like this: “The customer still cannot sign in after two password resets. The emails arrive, but the new password is rejected. They also mention an order that is waiting.” That small task is enough to introduce artificial intelligence without giving it mysterious powers.
 
-The most useful starting point comes from the [OECD](https://oecd.ai/en/ai-principles): an AI system is a machine-based system that infers how to generate outputs such as predictions, content, recommendations, or decisions from the input it receives. That sounds formal, but the practical idea is simple. AI is not one magic machine. It is a family of methods used to do tasks that look a bit human from the outside.
+## Start with the task, not the word “intelligence”
 
-I would start with the word **task**. That keeps you grounded. An AI system might sort photos, suggest a song, detect fraud, or answer a question. What it does not tell you, by itself, is whether the system understands anything the way a person does.
+In this situation, an **artificial intelligence (AI)** system takes an input—the ticket—and produces a useful output—a summary. More broadly, an AI system infers from its inputs how to produce a prediction, recommendation, decision, or piece of content. The label describes a large family of systems, not one machine or a complete explanation of how it works.
 
-### Why the word AI covers so many things
+The most practical question is: **what task is the system doing?** Here, it is condensing the ticket. It is not replying to the customer, repairing the account, or checking the order. Those are different goals and may require different tasks or systems.
 
-The name itself goes back to [Dartmouth](https://home.dartmouth.edu/about/artificial-intelligence-ai-coined-dartmouth), where the field was named in 1956 around the idea that parts of intelligence could be described precisely enough for a machine to simulate them. That ambition was huge, so the label stayed huge. Over time, it came to cover many different approaches, from old rule-based systems to modern data-driven models.
+## A successful task does not prove human thought
 
-This is the first distinction I would keep in mind if you are new: AI does not automatically mean a machine that thinks like a human. In everyday life, you are almost always using specialist systems. They are more like very focused interns than all-purpose geniuses. Useful, sometimes impressive, and absolutely capable of making a weird mistake outside their domain.
+The summary sounds natural because the system produces familiar language. That does not show that it understands the situation as a person would, feels empathy, or knows the account’s real status. We can judge what we can observe: does the summary preserve the ticket’s facts? Did it invent a cause? Did it leave out a detail needed for the next step?
 
-### So what makes AI different from regular software?
+This distinction makes AI less mysterious and evaluation more practical. For our ticket, compare the output with the source: both reset attempts are included, the emails arrive, the new password is rejected, and the order is only described as “waiting.” If the assistant says the order has shipped, it has added information that was not in the request.
 
-A traditional program follows rules written directly by a developer. Think of a thermostat: if the temperature crosses a threshold, do the next thing. Many AI systems work differently. They use **training data**, meaning examples used during learning to fit the model, as defined by [Google Cloud](https://cloud.google.com/vertex-ai/docs/glossary#training-data), instead of hand-writing every rule one by one.
+## One goal, several methods
 
-|                          | Traditional Software         | AI System                           |
-| ------------------------ | ---------------------------- | ----------------------------------- |
-| Logic source             | Rules written by a developer | Patterns learned from training data |
-| Behavior                 | Deterministic                | Statistical / probabilistic         |
-| Adapts from new examples | ✗                            | ✓ (via retraining)                  |
-| Example                  | Thermostat                   | Spam filter                         |
+A program can also turn a ticket into text using rules written in advance. For example, a rule might recognize “new password is rejected” and insert it into a sentence template. Other systems learn patterns from examples. Both approaches can be part of products described as AI; the label alone does not reveal the method.
 
-That answer matters because it explains the weirdness people notice next. If a system learns patterns from examples, it can be brilliant on Tuesday and baffling on Wednesday. The [NIST](https://www.nist.gov/artificial-intelligence) approach is helpful here because it treats AI as something to measure, evaluate, and manage for risk, not as a mysterious digital brain.
+When a tool claims to be intelligent, ask what input it uses, what output it is meant to produce, and how anyone knows that output is correct. For a support summary, one useful measure might be whether it includes the important facts without making unsupported claims. The right measure depends on the task: a faithful summary is not the same thing as a friendly reply or a technical fix.
 
-### The stance I think is safest
+## Key takeaways
 
-When a product says it uses AI, I assume "specialized pattern-finding system" until proven otherwise. I think that is the healthiest default. It cuts through hype, and it leads to better questions: what task is this system trained for, what data shaped it, and who checks whether the result is good enough?
-
-That mindset also prepares you for the next guide. The next useful step is learning the difference between AI, machine learning, and deep learning, because that is where the umbrella finally starts to split into named methods. If a tool is sold as AI but nobody can tell you the task, the data, and the person responsible for checking the output, treat the label as marketing first.
-
-### A map of the territory
-
-The three terms you will see most often — AI, Machine Learning, and Deep Learning — are nested, not separate. Here is a first look at how they fit together.
-
-```mermaid
-graph TD
-  AI["🤖 Artificial Intelligence"]
-  RBS["📋 Rule-based Systems"]
-  ML["📊 Machine Learning"]
-  DL["🧠 Deep Learning"]
-
-  AI --> RBS
-  AI --> ML
-  ML --> DL
-```
+- AI is a family of systems, not necessarily a machine that thinks like a human.
+- Start with the task, input, and output to understand what a tool actually does.
+- Judge the result against its source and purpose, not by how confident it sounds.

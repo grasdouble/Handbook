@@ -33,10 +33,21 @@ const category: Category = {
   ],
 };
 
-describe('public guide filters', () => {
-  it('intersects tags, unions levels and keeps editorial order', () => {
-    const result = filterGuides([category], {
-      tags: ['prompt', 'llm'],
+describe('public lesson filters', () => {
+  it('combines topic and difficulty and keeps editorial order', () => {
+    const tooling: Category = {
+      id: 'tooling',
+      title: { fr: 'Outils', en: 'Tools' },
+      catalogs: [
+        {
+          ...category.catalogs[0],
+          id: 'tools',
+          guides: [guide('fifth', 'Outils', [], 'beginner')],
+        },
+      ],
+    };
+    const result = filterGuides([tooling, category], {
+      topics: ['ai'],
       difficulty: ['beginner', 'intermediate'],
     });
     expect(result.map(({ guide }) => guide.id)).toEqual(['first', 'third']);
@@ -44,9 +55,9 @@ describe('public guide filters', () => {
 
   it('handles foreign and repeated values from a shared URL', () => {
     expect(
-      normalizeFilters({ tags: ['llm', 3, 'llm'], difficulty: ['beginner', 'expert'] }),
+      normalizeFilters({ topics: ['ai', 3, 'ai'], difficulty: ['beginner', 'expert'] }),
     ).toEqual({
-      tags: ['llm'],
+      topics: ['ai'],
       difficulty: ['beginner'],
     });
   });

@@ -1,70 +1,39 @@
+Lorsqu'un brouillon de réponse sur la connexion cite le mauvais document, une trace doit montrer la séquence qui l'a produit, et pas seulement un timeout à côté d'une réponse réussie. Cette leçon suit un ticket synthétique en lecture seule à travers la recherche, la rédaction, la validation et la revue humaine, sans placer le contenu du ticket dans les attributs de trace.
 
-L'utilisateur te dit que ton agent "s'est arrêté au hasard après deux recherches". Les logs montrent un timeout et une réponse 200. Ça ne raconte toujours pas ce qui s'est passé. Les systèmes agentiques cassent entre les étapes, pas seulement à l'intérieur d'un appel API, et c'est précisément pour ça que les traces comptent.
+## Suivez une requête à travers ses spans
 
-Une trace donne l'histoire d'exécution : étape de planification, retrieval, appel d'outil, retry, guardrail, réponse finale. Sans cette chaîne, tu reconstruis le comportement à partir d'horodatages et d'hypothèses. Je considère qu'un agent n'est pas débuggable tant que je ne peux pas ouvrir une requête et voir le chemin complet entre l'input utilisateur et l'effet de bord.
+Une trace relie des opérations chronométrées, appelées spans, dans un contexte de requête. Le span racine représente l'interaction de support ; ses enfants représentent la recherche de documents autorisés, une tentative de modèle et la validation. Les relations parent-enfant montrent l'ordre et, lorsque des opérations sont parallèles, à quelle partie de la requête elles appartiennent. C'est différent d'un événement de log individuel et d'une métrique agrégée sur plusieurs requêtes.
 
-La base portable, c'est [OpenTelemetry traces](https://opentelemetry.io/docs/concepts/signals/traces/). Même si tu ajoutes ensuite une interface plus agréable, partir de spans et d'attributs garde ton instrumentation réutilisable. Ensuite, tu peux brancher des outils comme [LangSmith](https://docs.smith.langchain.com/) ou [Langfuse](https://langfuse.com/docs) quand tu veux une inspection étape par étape pensée pour les workflows LLM.
-
-L'erreur que je vois partout, c'est de tracer trop peu. Des équipes créent un seul span `agent.run`, y accrochent la latence totale, puis appellent ça de l'observabilité. C'est décoratif. Je veux des spans enfants pour la planification, chaque appel modèle, chaque appel d'outil, chaque hop de retrieval et chaque couche de validation. Je veux aussi des attributs qui expliquent la surface de décision : outil choisi, nombre de retries, usage de tokens, estimation de coût, et aperçu sûr des inputs et outputs. Garde ces aperçus courts : le texte complet des prompts fait exploser ton volume d'export et peut déclencher les limites de débit de ton backend de traces plus vite que tu ne le penses. Pour le nommage des attributs, les [conventions sémantiques GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (encore en développement) définissent un schéma standard pour les spans modèle et agent ; les adopter maintenant garantit que tes dashboards survivent à un changement de backend.
-
-Voilà la forme minimale que je veux voir avant de croire un postmortem.
+[OpenTelemetry traces](https://opentelemetry.io/docs/concepts/signals/traces/) fournit une base portable. Des outils comme [LangSmith](https://docs.smith.langchain.com/) ou [Langfuse](https://langfuse.com/docs) peuvent ajouter une inspection adaptée aux workflows, mais la même politique de confidentialité doit s'appliquer aux spans exportés. Les [conventions sémantiques GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) peuvent guider les noms d'attributs ; vérifiez leur maturité et la version de votre instrumentation avant de dépendre d'un champ comme d'un contrat fixe.
 
 ```mermaid
-flowchart TD
-  A["span racine<br/>agent.run"] --> B["span appel LLM<br/>llm.plan"]
-  B --> C["span appel d'outil<br/>tool.docs.search"]
-  C --> D["span réponse<br/>agent.response"]
+sequenceDiagram
+    participant Staff
+    participant App as Support application
+    participant Docs as Approved docs
+    participant Model as Model service
+    Staff->>App: Submit synthetic ticket
+    App->>Docs: Retrieve current approved guide
+    Docs-->>App: Return guide revision
+    App->>Model: Request redacted draft
+    Model-->>App: Return draft and source reference
+    App->>App: Validate source and review status
+    App-->>Staff: Present draft for human review
 ```
+Légende : les spans suivent le parcours de la requête ; la validation et la revue du personnel restent sous la responsabilité de l'application.
 
-Et voilà les attributs que j'exige dès le premier jour, pas après le premier incident.
+## Ajoutez le contexte de décision sans le contenu du ticket
 
-| Attribut         | Ce que ça m'apprend                                                | Exemple            |
-| ---------------- | ------------------------------------------------------------------ | ------------------ |
-| `trace_id`       | Relie toute la requête à travers services et retries               | `9f7c0f3a5b1d4a2e` |
-| `span_id`        | Identifie exactement cette étape dans l'arbre de trace             | `7a13c2de91bb4f06` |
-| `parent_span_id` | Me dit quelle étape amont a engendré ce span                       | `3cc5ef4497d9f1a0` |
-| `latency_ms`     | Montre si le temps part dans le plan, l'outil ou le modèle         | `842`              |
-| `model`          | Confirme quel modèle a réellement traité l'appel                   | `gpt-4.1-mini`     |
-| `tokens_in`      | Explique la pression côté coût et latence du prompt                | `2450`             |
-| `tokens_out`     | Explique la pression côté coût et latence de la réponse            | `312`              |
-| `status`         | Sépare un span sain d'un timeout, d'une erreur ou d'une annulation | `ok`               |
+Les attributs utiles incluent l'identifiant de trace, le nom de l'opération, le statut, la durée, l'alias du modèle, le nombre de retries et la révision du document approuvé. Ne consignez un outil sélectionné ou une catégorie de validation que si cela est nécessaire et sûr. Évitez les prompts bruts, réponses, noms, adresses e-mail, jetons d'authentification, identifiants de compte et textes complets des documents. Tronquer un prompt n'est pas un caviardage fiable, et un hash peut encore révéler un texte prévisible. Préférez des valeurs catégorielles telles que `source_missing` ou `review_required` et des identifiants de corrélation opaques à courte durée de vie.
 
-Ça devient encore plus important dès que tu ajoutes des fallbacks. Un appel modèle qui semble sain pris seul peut très bien faire partie d'une trace cassée parce que l'agent a choisi le mauvais outil, a retry avec un contexte périmé, puis a renvoyé une jolie réponse fausse. Les logs capturent des fragments. Les traces capturent la séquence.
+Si une tentative de modèle échoue et que la requête est relancée, représentez correctement la tentative et sa relation parentale. L'enquête pourra alors distinguer une recherche documentaire lente d'une génération en échec, ou voir que la validation a rejeté un brouillon après une réponse modèle réussie. Terminez les spans correctement en cas de succès comme d'échec pour qu'une opération abandonnée ne semble pas continuer indéfiniment. Alignez la conservation, les accès et les destinations d'export des traces sur la politique du système de support concerné.
 
-J'aime modéliser les spans au plus près du workflow, pour que l'instrumentation reflète réellement le graphe de l'agent au lieu de vivre dans un wrapper HTTP générique.
+## Posez une question ciblée avec la trace
 
-```typescript
-import { trace } from '@opentelemetry/api';
+Si une personne signale une mauvaise citation, suivez la trace depuis la racine jusqu'au span de recherche et comparez la révision enregistrée avec le guide daté attendu. Examinez ensuite le résultat de validation et le statut de revue finale. La trace aide à repérer l'endroit où la séquence a divergé ; à elle seule, elle ne prouve pas la qualité de la réponse ni la fréquence du problème. Utilisez un jeu d'évaluation pour la justesse et des métriques agrégées pour les taux. Une trace utile permet à une personne autorisée de repérer la dernière étape réussie et l'étape suivante en échec ou rejetée sans exposer le ticket.
 
-const tracer = trace.getTracer('agent-runtime');
+## À retenir
 
-export async function runSupportAgent(question: string) {
-  return tracer.startActiveSpan('agent.run', async (agentSpan) => {
-    agentSpan.setAttribute('agent.name', 'support-agent');
-    agentSpan.setAttribute('user.question.preview', question.slice(0, 120)); // tronqué : ne jamais logger le prompt complet
-
-    const plan = await tracer.startActiveSpan('llm.plan', async (planSpan) => {
-      const tool = question.includes('invoice') ? 'billing.search' : 'docs.search';
-      planSpan.setAttribute('agent.selected_tool', tool); // capture la décision de routage
-      planSpan.end();
-      return tool;
-    });
-
-    const toolResult = await tracer.startActiveSpan(`tool.${plan}`, async (toolSpan) => {
-      toolSpan.setAttribute('tool.name', plan);
-      toolSpan.setAttribute('tool.retry_count', 0); // incrémente à chaque retry pour détecter les retry storms
-      const result = await searchKnowledgeBase(question, plan);
-      toolSpan.setAttribute('tool.result_count', result.length); // un résultat vide est un signal, pas juste une valeur
-      toolSpan.end();
-      return result;
-    });
-
-    agentSpan.setAttribute('agent.tool_result_count', toolResult.length);
-    agentSpan.end(); // clôturer le span racine en dernier, après tous les enfants
-
-    return toolResult;
-  });
-}
-```
-
-Mon seuil est simple : si une trace ne peut pas te montrer la dernière étape réussie et la dépendance suivante qui a cassé en moins de 30 secondes, c'est une télémétrie jolie, pas une télémétrie utile.
+- Les traces relient les spans en récit de requête ; les logs consignent des événements et les métriques résument des populations.
+- Capturez des métadonnées d'opération sûres et le statut d'échec explicite, pas le texte brut du ticket.
+- Utilisez les traces pour localiser un problème, puis les évaluations ou métriques pour en mesurer l'étendue.

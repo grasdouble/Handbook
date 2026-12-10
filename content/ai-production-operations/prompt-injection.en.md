@@ -1,14 +1,23 @@
+A support assistant reads product articles to help summarize a ticket. An article may contain text that looks like an instruction even though its author has no authority to change the assistant’s behavior. **Prompt injection** crosses that boundary: untrusted data is mistaken for an instruction. This lesson shows where to place the defense when a proposed decision could become an action.
 
-You connect a helpful assistant to email or search, then it suddenly obeys a random sentence buried in a document. That feels less like a bug and more like letting a stranger grab the steering wheel at a red light.
+## Distinguish provenance from authority
 
-A prompt injection happens when untrusted text is treated like instructions instead of plain data. [OpenAI's guide](https://platform.openai.com/docs/guides/prompt-injections/understanding-prompt-injections) explains why this happens: the model reads instructions and content in the same context, so a malicious sentence can compete with your real rules.
+An injection is direct when the text enters through a user message and indirect when it comes from a source the assistant consults, such as a ticket, document, or tool result. In both cases, the control is not to guess whether the text looks suspicious. It is to know who has authority over the task. A document can supply factual evidence without having the right to expand permissions. [OpenAI’s explanation](https://platform.openai.com/docs/guides/prompt-injections/understanding-prompt-injections) describes this distinction.
 
-That definition matters because the beginner trap is focusing only on the obvious attack, "ignore previous instructions." The version I worry about more is indirect injection. [Anthropic's research](https://www.anthropic.com/research/prompt-injection-defenses) shows how a web page, email, or shared file can hide instructions that ask an agent to reveal hidden prompts or take actions on the user's behalf.
+Keep the provenance of excerpts and present them as data separate from the summary instruction. This separation helps the model interpret the text. It is not an access control: the model can still misinterpret the source or propose an unexpected action.
 
-Once you see that, the design choice gets clearer: do not treat the model as a security boundary. [OWASP's cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) recommends separating instructions from retrieved data, limiting tool permissions, requiring approval for high-impact actions, and logging suspicious attempts. I would start there before trying to invent a clever detector, because limits on what the model can do are more reliable than hoping it never gets fooled.
+## Limit what the assistant can do
 
-Two terms are worth learning early. [NIST's glossary](https://csrc.nist.gov/glossary/term/least_privilege) defines least privilege as giving each user or process only the minimum access needed to do its job. [NIST's allowlist term](https://csrc.nist.gov/glossary/term/allowlist) describes an allowlist as a documented set of things the system is allowed to accept. In practice, that means pre-approving actions, destinations, or commands instead of trusting the model to improvise safely.
+If the only goal is to help a person read a ticket, give the assistant a read-only lookup tool. On the server, accept only the intended operations and verify that the authenticated person can access the requested object. The model does not choose the caller’s identity or permissions. This is the principle of [least privilege](https://csrc.nist.gov/glossary/term/least_privilege).
 
-There is still a frustrating caveat: I would not bet a real workflow on a perfect filter. The safer goal is damage reduction, not perfect detection.
+If the product later offers a record change, keep it separate from the summary. The application shows an authorized person the exact action, target, and consequences before executing it. It checks authorization again at execution time. A vague confirmation does not replace that check. The [OWASP prevention guide](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) covers these defensive layers in more detail.
 
-My rule of thumb is simple: if the model can send, spend, delete, or share, put a human approval step in front of it.
+## Verify rejection, not just the summary
+
+In a local test, replace the model with a simulated response that proposes an operation outside the task’s scope. Expect server rejection and no change to the ticket. Record a request identifier and the rejection category rather than the raw text. This verifies the boundary even if content-detection rules later change.
+
+## Key takeaways
+
+- A document can inform the response without giving orders to the application.
+- Separating instructions from data helps the model; the server enforces permissions.
+- Test that unauthorized actions are blocked even when the model proposes them.

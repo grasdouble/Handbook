@@ -1,20 +1,25 @@
+Un LLM reçoit plus que le texte visible que vous venez de taper. Il peut aussi recevoir des consignes, des échanges précédents ou des extraits de documents, puis doit encore produire sa réponse. L’ensemble doit tenir dans sa **fenêtre de contexte** : la quantité maximale de tokens que le modèle peut traiter pour une requête donnée, sortie comprise.
 
-Vous collez un long document, vous posez une question sur le début, et le modèle répond comme s’il n’avait surtout retenu que la fin. Ce n’est pas vous qui êtes maladroit. Le plus souvent, le prompt demande au modèle de garder trop de choses en tête en même temps. La **fenêtre de contexte**, c’est la quantité de texte qu’un modèle peut utiliser comme mémoire de travail pour une réponse, et cet espace inclut aussi la réponse qu’il est en train de produire, pas seulement ce que vous avez collé [Anthropic context windows](https://docs.anthropic.com/en/docs/build-with-claude/context-windows).
+## Un espace partagé entre entrée et réponse
 
-## Pourquoi la fenêtre paraît plus petite que prévu
+Reprenons le ticket. Pour produire son résumé, l’assistant peut utiliser le message original, une consigne comme « Résume en deux phrases », des messages antérieurs et le format de sortie demandé. Tout cela consomme une partie de la fenêtre. La réponse générée en consomme aussi : si l’on remplit presque tout l’espace avec le texte d’entrée, il reste moins de place pour produire une réponse longue.
 
-Le morceau qui manque souvent quand on débute, c’est que les modèles comptent en **tokens**, pas en pages. Un **token** est un morceau de texte, par exemple un mot, un bout de mot ou un signe de ponctuation, et les fournisseurs raisonnent en budgets de tokens plutôt qu’en nombres de pages faciles à imaginer [Anthropic token counting](https://docs.anthropic.com/en/docs/build-with-claude/token-counting).
+Imaginez un bureau de travail. Vous y posez le ticket, les instructions et les notes utiles ; la réponse doit également être écrite sur ce bureau. Un bureau plus grand permet d’y placer plus de documents, mais ne garantit pas que la bonne note sera consultée. De même, une fenêtre plus grande augmente la quantité de texte qu’un modèle peut recevoir, sans garantir que chaque détail d’un long échange influencera correctement la réponse.
 
-C’est pour ça qu’une très grande fenêtre de contexte peut quand même décevoir. Moi, je la vois comme un bureau, pas comme un cerveau. Un bureau plus grand permet d’étaler plus de feuilles, mais il ne vous oblige pas à regarder la bonne phrase.
+## Choisir ce qui mérite de rester dans le contexte
 
-## Pourquoi tout faire tenir ne suffit pas
+Supposons que le ticket soit devenu un fil de cinquante messages : il contient des salutations répétées, des échanges sur les disponibilités de l’équipe, plusieurs tentatives de dépannage et la phrase qui précise que les e-mails de réinitialisation arrivent. Tout coller peut être possible, mais le résultat peut être plus coûteux et plus difficile à contrôler.
 
-Cette image du bureau aide à comprendre la suite, parce que les transformers reposent sur l’**attention**, le mécanisme qui aide le modèle à pondérer les tokens les plus utiles pour prédire la suite [Attention Is All You Need](https://arxiv.org/abs/1706.03762). L’attention aide, mais elle ne garantit pas qu’un long prompt sera exploité de façon uniforme.
+Pour un résumé destiné à la prochaine personne du support, sélectionnez les faits qui changent l’action : le client ne peut pas se connecter, deux réinitialisations ont échoué, les e-mails arrivent, le nouveau mot de passe est refusé. Ajoutez la consigne et le format attendu. Écartez les salutations et les détails qui n’aident pas à comprendre le problème. Ne supprimez toutefois pas un fait simplement parce qu’il semble étrange : s’il peut changer la réponse, gardez-le ou vérifiez-le.
 
-C’est la réponse au problème suivant : « Si tout rentre, pourquoi le modèle rate quand même le détail important ? » Moi, je parierais d’abord sur la surcharge, pas sur un mystère. Il y a la limite dure, celle du volume maximal qui tient. Et il y a une limite plus souple, le moment où le prompt tient encore, mais devient moins fiable à utiliser correctement.
+Cette préparation ne signifie pas qu’un long message échouera toujours, ni qu’un extrait court sera toujours suffisant. Elle vous donne plutôt un moyen de rendre les éléments déterminants visibles et de réserver de la place à la réponse. Si l’information nécessaire ne tient pas, résumez les parties secondaires, traitez le fil par étapes ou recherchez le passage pertinent avant de demander une synthèse.
 
-## Ce que je choisirais en pratique
+## Essayez avec le ticket
 
-Je choisirais presque toujours un prompt plus court et bien balisé plutôt qu’un énorme collage. Ce n’est pas du minimalisme pour le principe. C’est un choix de fiabilité. Quand la phrase importante est enfouie au milieu d’un contexte long, les modèles peuvent moins bien l’utiliser, et c’est précisément le phénomène étudié dans [Lost in the Middle](https://arxiv.org/abs/2307.03172).
+Imaginez que vous ne pouvez fournir qu’un extrait. Choisissez les quatre faits utiles ci-dessus, puis écrivez une consigne qui demande un résumé sans inventer le statut de la commande. Comparez cette version à un prompt contenant toute la conversation : votre sélection a-t-elle conservé les faits nécessaires à la personne qui reprendra le dossier ?
 
-Donc, si un document est long, je ne le collerais pas entier dans le chat sauf si je n'ai vraiment pas mieux. Je garderais la tâche en premier, je citerais exactement le passage décisif, et je couperais tout ce qui ne change pas la réponse. Ma règle est simple : si la réponse dépend d'un passage précis, rendez ce passage impossible à manquer, et si le prompt poursuit plusieurs objectifs à la fois, découpez-le avant de l'envoyer.
+## À retenir
+
+- La fenêtre de contexte contient les consignes, les documents et l’historique pertinents, ainsi que la réponse générée.
+- Une grande fenêtre permet d’inclure davantage de texte, mais ne garantit pas un usage fidèle de chaque détail.
+- Gardez visibles la tâche et les faits qui changent la réponse ; réduisez le reste avec discernement.

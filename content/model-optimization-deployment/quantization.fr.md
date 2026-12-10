@@ -1,84 +1,39 @@
+Un assistant interne de support doit résumer des tickets de connexion, sans laisser le modèle modifier un compte. La quantification peut réduire le stockage des poids, mais elle ne garantit ni la même qualité de sortie, ni la mémoire complète du runtime, ni la vitesse. Cette leçon vous aide à comparer les représentations sans confondre largeur nominale des bits et résultat de déploiement.
 
-Tu charges un modèle 70B, ton GPU sature, et ton plan de « petite inférence locale pas chère » finit par coûter plus qu'une facture API. C'est là que la quantification cesse d'être un sujet sympa d'optimisation pour devenir un vrai choix de déploiement.
+## Modifier la représentation des poids, puis évaluer
 
-Ma position est simple : j'essaie la quantification avant de changer de modèle. Beaucoup d'équipes passent trop vite de « le FP16 ne rentre pas » à « il nous faut un plus petit modèle ». En pratique, je garde plus souvent la qualité produit en conservant le même checkpoint et en changeant d'abord le format des poids.
+La quantification représente les poids avec moins de bits, souvent à l'aide d'échelles et d'autres métadonnées qui permettent de retrouver les valeurs compactes pendant le calcul. Un format de poids en 8 ou 4 bits décrit le stockage, pas nécessairement la précision de chaque calcul : certaines couches ou opérations intermédiaires peuvent rester en précision supérieure. La mémoire réelle dépend du format et de l'implémentation. Quatre bits correspondent nominalement à un demi-octet par paramètre après empaquetage, mais cela ne promet pas qu'un modèle complet occupera exactement cette taille.
 
-Le chemin le plus rapide aujourd'hui, c'est [Transformers bitsandbytes](https://huggingface.co/docs/transformers/quantization/bitsandbytes). En pratique, je commence par le 8 bits parce que LLM.int8 garde une intégration légère, coupe souvent la mémoire des poids à peu près de moitié, et reste plus proche de la pleine précision que les options plus agressives. C'est important, parce que les économies GPU sont utiles, mais le temps d'ingénierie coûte cher lui aussi.
+| Option | Périmètre à comprendre | Vérification à faire |
+| --- | --- | --- |
+| Référence FP16 | Représentation des poids en 16 bits | À garder comme point de comparaison |
+| bitsandbytes 8 bits | Chargement basse précision dans Transformers | Vérifier mémoire nécessaire et comportement sur tâche |
+| NF4 4 bits | Format 4 bits employé dans les workflows QLoRA | Tester le modèle et le runtime exacts |
+| AWQ | Quantification des poids sensible aux activations | Vérifier calibration et prise en charge du moteur |
+| GGUF Q4 ou Q8 | Variantes quantifiées dans un artefact GGUF | Vérifier le runtime llama.cpp et la cible choisis |
 
-Si le 8 bits ne rentre toujours pas, le 4 bits devient l'échappatoire, mais je ne lui fais confiance qu'après des evals sur tâches réelles. [QLoRA](https://arxiv.org/abs/2305.14314) explique pourquoi `nf4` existe, donc c'est le mode 4 bits que je teste d'abord dans Transformers. Ensuite, je garde [AWQ](https://arxiv.org/abs/2306.00978) comme rappel salutaire : réussir une quantification basse précision, ce n'est pas supposer que toutes les couches encaissent la même compression, c'est protéger les parties sensibles du modèle.
-
-Quand la cible est un laptop, du CPU, ou un déploiement edge, je passe à [GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md). Le format est pensé pour des artefacts d'inférence en un seul fichier et pour un chargement rapide, et [llama.cpp](https://github.com/ggml-org/llama.cpp) reste le runtime que je choisirais quand la portabilité compte plus que le confort côté entraînement.
-
-C'est pour ça que je garde un tableau de comparaison sous les yeux avant de partir dans des débats de kernels et de benchmarks.
-
-| Format  | Bits | Gain VRAM | Perte qualité    | Idéal pour                                                                               |
-| ------- | ---- | --------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| fp16    | 16   | Aucun     | Aucune           | L'inférence GPU de référence quand je veux la sortie la plus propre                      |
-| int8    | 8    | ~50 %     | Faible           | Mon premier compromis en production sur GPU cloud                                        |
-| int4    | 4    | ~70-75 %  | Moyenne          | Quand le 8 bits ne rentre toujours pas et que j'accepte de tout réévaluer                |
-| GGUF Q4 | 4    | ~70-75 %  | Moyenne          | Les déploiements CPU locaux, laptop et edge où il faut d'abord rentrer                   |
-| GGUF Q8 | 8    | ~50 %     | Faible           | L'inférence locale quand je peux dépenser plus de RAM pour garder une sortie plus propre |
-| AWQ     | 4    | ~70 %     | Faible à moyenne | Le serving GPU sensible à la latence avec une bonne calibration                          |
-
-Quand je dois trancher vite, je ramène le sujet à une question de déploiement plutôt qu'à un débat de pureté.
+La [documentation bitsandbytes](https://huggingface.co/docs/transformers/quantization/bitsandbytes) décrit les options de chargement dans Transformers. [QLoRA](https://arxiv.org/abs/2305.14314) utilise NF4 dans son approche d'entraînement ; NF4 est un format précis, pas un synonyme de toutes les quantifications en quatre bits. [AWQ](https://arxiv.org/abs/2306.00978) est une méthode distincte. [GGUF](https://github.com/ggml-org/llama.cpp/blob/master/docs/gguf.md) est un format de fichier modèle, et [llama.cpp](https://github.com/ggml-org/llama.cpp) un runtime qui le prend en charge ; aucun de ces termes ne garantit à lui seul une vitesse ou une qualité donnée.
 
 ```mermaid
 flowchart TD
-    A{Tu veux la qualité max ?}
-    A -->|Oui| B{Cible de déploiement ?}
-    A -->|Non| C{Cible de déploiement ?}
-    B -->|GPU cloud| D{Latence sensible ?}
-    B -->|CPU local| E{Latence sensible ?}
-    B -->|Edge| F{Latence sensible ?}
-    C -->|GPU cloud| G{Latence sensible ?}
-    C -->|CPU local| H{Latence sensible ?}
-    C -->|Edge| I{Latence sensible ?}
-    D -->|Oui| J[Je recommande int8]
-    D -->|Non| K[Je recommande fp16]
-    E -->|Oui| L[Je recommande GGUF Q8]
-    E -->|Non| L
-    F -->|Oui| M[Je recommande GGUF Q8 si ça rentre]
-    F -->|Non| M
-    G -->|Oui| N[Je recommande AWQ]
-    G -->|Non| O[Je recommande int4]
-    H -->|Oui| P[Je recommande GGUF Q4]
-    H -->|Non| P
-    I -->|Oui| Q[Je recommande GGUF Q4]
-    I -->|Non| Q
+    A["Garder une référence FP16"] --> B{"Les poids tiennent avec marge ?"}
+    B -->|Oui| C["Évaluer la référence"]
+    B -->|Non| D["Tester un format basse précision pris en charge"]
+    D --> E["Évaluer les mêmes cas de support"]
+    C --> F{"Qualité et latence acceptables ?"}
+    E --> F
+    F -->|Oui| G["Consigner format et configuration"]
+    F -->|Non| H["Revenir en arrière ou changer de déploiement"]
 ```
+Ce parcours garde une référence et vérifie la charge réelle de support avant le choix d'un format.
 
-Le piège que beaucoup de guides ratent, c'est le périmètre d'évaluation. Une démo courte peut sembler propre alors que le contexte long, les appels d'outils répétés, l'extraction JSON et la sortie multilingue se dégradent en silence. C'est comme ça qu'un gain mémoire se transforme en coût de support.
+## Comparer sur la même tâche de support
 
-Voici le patron de chargement que je garde sous la main pour que le choix de quantification reste explicite au lieu de fuir dans des appels dispersés.
+Pour chaque option, utilisez la même révision de modèle, le même ticket de connexion synthétique en lecture seule, les mêmes documents produit datés, le même prompt et les mêmes réglages de génération. Vérifiez que le résumé cite la bonne version du document, conserve les incertitudes, respecte le format demandé et ne prétend pas avoir modifié un compte. Une personne doit confirmer tout changement important. Ajoutez un contexte documentaire plus long et des cas en français comme en anglais si l'assistant doit les gérer ; un exemple bref ne suffit pas à démontrer l'équivalence.
 
-```python
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+Consignez la configuration du modèle et de quantification, le moteur, la mémoire réellement disponible, les limites de prompt et de sortie ainsi que le jeu d'évaluation. Ce sont des paramètres à documenter, pas des preuves qu'un format économise toujours un pourcentage fixe ou entraîne une perte de qualité définie. Rejetez une option si des cas requis se dégradent ou si elle dépasse les budgets de mémoire ou de latence. Si aucun format testé ne convient, gardez la référence et réexaminez le modèle ou le matériel au lieu d'abaisser silencieusement le niveau de qualité.
 
-
-def load_quantized_model(model_id: str, mode: str = "8bit"):
-    if mode == "8bit":
-        quantization_config = BitsAndBytesConfig(
-            load_in_8bit=True,  # premier essai le plus sûr quand la VRAM manque
-        )
-    elif mode == "4bit":
-        quantization_config = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",  # bon défaut pour un vrai test en 4 bits
-            bnb_4bit_use_double_quant=True,  # gagne encore un peu de mémoire
-            bnb_4bit_compute_dtype=torch.bfloat16,  # stabilise les calculs sur GPU récents
-        )
-    else:
-        quantization_config = None
-
-    tokenizer = AutoTokenizer.from_pretrained(model_id)
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id,
-        device_map="auto",  # répartit les couches sur les devices disponibles
-        quantization_config=quantization_config,
-        dtype="auto",  # garde les modules non quantifiés dans le dtype du modèle
-    )
-    return tokenizer, model
-```
-
-Ma règle est volontairement ennuyeuse : je mets le 8 bits en prod quand il rentre et que la latence reste dans le budget. Je ne passe au 4 bits que si le 8 bits manque encore la cible VRAM, puis je bloque la mise en ligne tant que les evals sur contexte long et sortie structurée ne passent pas. Si le 4 bits change le comportement produit, j'arrête de compresser et je change le hardware ou le modèle.
+## À retenir
+- La quantification modifie la représentation des poids ; les bits nominaux ne correspondent pas à toute la mémoire du runtime.
+- NF4, AWQ et GGUF désignent des formats ou méthodes différents, pas des garanties de qualité interchangeables.
+- Comparez les options sur des cas de support représentatifs identiques et gardez une validation humaine.

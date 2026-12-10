@@ -1,36 +1,44 @@
+This lesson shows how to bound an agent loop so it can gather evidence without gaining open-ended authority. Our support assistant may read dated sign-in documents and a synthetic ticket, then draft a reply; a person handles any consequential account change.
 
-You gave an agent permission to clean stale records, and it wiped out half a table because nobody defined what stale meant. That is not a funny demo failure. That is what unbounded autonomy looks like in production.
+## Autonomy is a boundary
 
-The wrong question is, "How autonomous can this agent become?" The right one is, "What is the minimum autonomy this task needs, and what hard stop prevents the agent from freelancing past that boundary?" The [HITL docs](https://openai.github.io/openai-agents-python/human_in_the_loop/) push tool-level approval rules and interruptions for a reason. If an action can write, delete, publish, or send, the boundary belongs in the executor, not in the prompt.
+Autonomy means the system can select a next step within a task. It does not mean the model can grant itself new permissions or extend its own budget. Start by listing permitted actions, such as reading an approved document or retrieving the synthetic ticket. Do not expose write, delete, publish, or send operations for this task. A prompt asking the model to “be careful” is not an enforcement mechanism; the tool executor must reject operations outside its allowlist.
 
-I use three limits every time: action budget, wall-clock budget, and irreversibility threshold. The first two control cost and latency. The third one controls regret. Agents should be allowed to browse, summarize, and draft far more freely than they are allowed to mutate state.
+Set independent limits for the number of actions and elapsed time. Also define stop conditions: the cited evidence answers the question, sources disagree, a read fails, or the budget runs out. On ambiguity or a limit, return what is known and route the draft to a support worker. A human confirms consequential changes through the established process. OpenAI's [human-in-the-loop guidance](https://openai.github.io/openai-agents-python/human_in_the_loop/) describes approvals and pauses at the tool boundary.
 
-This is the kind of envelope I want every tool call to pass through:
+## Enforce a run budget
+
+Keep the budget in application code, outside the model's control. This small, runnable Python example provides a gate to call before each permitted read; the values are illustrative, not performance recommendations.
 
 ```python
-import time
+from time import monotonic
 
-class AutonomyEnvelope:
-    def __init__(self, max_actions: int, max_seconds: int, allow_irreversible: bool):
-        self.max_actions = max_actions
-        self.deadline = time.time() + max_seconds
-        self.allow_irreversible = allow_irreversible
-        self.action_count = 0
+class ReadBudget:
+    def __init__(self, max_reads: int, seconds: float):
+        self.max_reads = max_reads
+        self.deadline = monotonic() + seconds
+        self.reads = 0
 
-    def check(self, is_irreversible: bool = False) -> None:
-        if self.action_count >= self.max_actions:
-            raise RuntimeError("Action budget exhausted")
-        if time.time() > self.deadline:
-            raise RuntimeError("Time budget exhausted")
-        if is_irreversible and not self.allow_irreversible:
-            raise PermissionError("Blocked by policy")
-        self.action_count += 1
+    def before_read(self) -> None:
+        if monotonic() >= self.deadline:
+            raise TimeoutError("Time budget exhausted")
+        if self.reads >= self.max_reads:
+            raise RuntimeError("Read budget exhausted")
+        self.reads += 1
+
+budget = ReadBudget(max_reads=3, seconds=10)
 ```
 
-The agent never gets to redefine these limits mid-run. If it wants more budget, it escalates.
+The caller invokes `before_read()` before dispatching a search and handles a raised limit by stopping the run. A separate executor still enforces the read-only allowlist and the worker's access; a counter alone cannot authorize a request. Record each step and its result so an operator can see why the assistant stopped. LangGraph's [persistence](https://docs.langchain.com/oss/python/langgraph/persistence) and [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) illustrate checkpoints and explicit review pauses; the policy remains the application's responsibility.
 
-The next thing most teams skip is monitoring. Logs tell you what happened after the damage. Monitors tell you when to cut power. LangGraph's [persistence docs](https://docs.langchain.com/oss/python/langgraph/persistence) and [interrupts docs](https://docs.langchain.com/oss/python/langgraph/interrupts) matter here: checkpoints give you durable state, and interrupts give you a clean pause point for review. Loop detection still belongs to you, but once the runtime persists state at each step, hashing `(tool_name, input)` and killing the run after three identical calls with no new evidence stops being a vague "we should probably add that" ticket.
+## Decide when to pause
 
-Autonomy also needs an exit strategy. I prefer two escalation paths: a soft pause for ambiguity, and a hard stop for irreversible actions, repeated failures, or cost acceleration. [AutoGen](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html) is useful to study here because it makes termination conditions a real API surface instead of a TODO buried in orchestration glue.
+Pause when a ticket is ambiguous, relevant documents conflict, or a proposed next action falls outside the declared read-only scope. Stop rather than retrying the same failed read repeatedly. If a person requests an account unlock or another consequential change, the assistant may summarize the evidence but must hand it to the authorized support process. It cannot turn a read-only run into a write-enabled one midway through.
 
-My threshold is simple: if a task cannot complete safely inside 50 actions and one approval boundary, the task is too big for an autonomous agent. Split the task. Do not raise the leash length and call it architecture.
+For a quick design exercise, imagine the search returns no matching dated guide. The safe result is a short statement that evidence was not found and a handoff—not a guessed fix or a broader unapproved search. AutoGen's [termination guidance](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html) is another reference for treating stop conditions as part of the runtime.
+
+## Key takeaways
+
+- An autonomous loop selects steps only within a fixed, application-enforced boundary.
+- Separate action, time, and stop limits keep a run bounded.
+- Ambiguity and consequential changes belong with a human reviewer.

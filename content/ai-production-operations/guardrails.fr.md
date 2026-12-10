@@ -1,53 +1,38 @@
+Un assistant prépare des résumés de tickets de connexion, mais certaines demandes doivent s’arrêter avant l’affichage d’un brouillon. Un **garde-fou** associe un contrôle à une réponse prévue en cas d’échec. Vous allez placer ces contrôles avant le modèle, autour de la consultation d’un outil, puis avant l’affichage, pour éviter des défaillances différentes.
 
-Votre fonctionnalité IA part vite en prod et impressionne en démo. Puis un utilisateur réussit une prompt injection, récupère des instructions internes et déclenche un appel d'outil avec des arguments absurdes. Les garde-fous, c'est le travail que les équipes repoussent jusqu'au premier incident sale. C'est une erreur. En production, les garde-fous sont des points de contrôle autour de tout le cycle de requête, pas une case « modération » agrafée au début.
-
-Je pars du [Top 10 OWASP](https://genai.owasp.org/llm-top-10/) parce qu'il nomme les pannes qui comptent en prod : prompt injection, sorties dangereuses et fuite d'informations sensibles. Cette liste doit changer le design, pas finir dans un slide. Je ne fais pas confiance à un classifieur unique devant le modèle. Je veux trois rails capables d'échouer séparément : validation d'entrée avant l'inférence, contraintes d'exécution autour des outils et validation de sortie avant qu'un texte atteigne l'utilisateur.
-
-C'est pour ça que je vais vers les [docs NeMo Guardrails](https://docs.nvidia.com/nemo/guardrails/latest/index.html) ou les [docs Guardrails AI](https://www.guardrailsai.com/docs). Pas parce qu'un framework rend le problème simple, mais parce qu'une politique explicite vaut mieux qu'une intuition floue. Si un modèle peut chercher, envoyer un email ou appeler une API interne, le garde-fou doit vivre au niveau de cette capacité. Cacher la règle dans le prompt système, c'est de l'ingénierie paresseuse.
-
-Un flux de prod minimal doit ressembler à une passerelle plus qu'à une surcouche de chat. Mettez le contrat dans le code, puis laissez le modèle évoluer à l'intérieur.
-
-Quand je dois expliquer la pile à un nouveau collègue, je commence par dessiner le trajet avant de discuter framework :
+## Placer les contrôles au bon endroit
 
 ```mermaid
-flowchart LR
-  A["Validation d’entrée"] --> B["Filtre de contenu"]
-  B --> C["LLM"]
-  C --> D["Validation de sortie"]
-  D --> E["Nettoyage PII"]
-  E --> F["Réponse"]
+flowchart TD
+  Input["Contrôler la requête"] --> Model["Demander un brouillon"]
+  Model --> Tool{"Consultation demandée ?"}
+  Tool -->|Oui| Gate["Autoriser et valider la lecture"]
+  Gate -->|Autorisée| Model
+  Gate -->|Refusée| Review["Arrêter ou transmettre"]
+  Tool -->|Non| Output["Contrôler le brouillon"]
+  Output -->|Valide| Display["Afficher le brouillon"]
+  Output -->|Invalide| Review
+  Input -->|Invalide| Review
 ```
 
-```python
-policy = {
-    "max_prompt_chars": 12000,
-    "blocked_topics": ["credentials", "payment card data"],
-    "tool_allowlist": ["search_docs", "create_ticket"],
-}
+C’est l’application, et non le modèle, qui décide de lancer une consultation ou d’afficher un brouillon.
 
-user_input = validate_input(message, policy)
-response = llm.generate(user_input, tools=policy["tool_allowlist"])
-validated = validate_output(response, schema=AnswerSchema)
+Avant le modèle, vérifiez le format et la taille, retirez les champs inutiles et refusez les pièces jointes non prises en charge. Pour un outil, n’autorisez que les opérations de lecture prévues, vérifiez les paramètres et contrôlez l’accès au dossier précis. Après le modèle, validez le type des champs et vérifiez que les références désignent des extraits effectivement consultés et autorisés. Une référence valide ne prouve pas que l’extrait justifie l’affirmation.
 
-if validated.escalate:
-    return route_to_human(validated.reason)
+Fixez un nombre maximal de consultations et un délai pour l’ensemble de la demande. Même des lectures autorisées peuvent retarder le brouillon. Si une limite est atteinte, passez la main au lieu de relancer le modèle.
 
-return validated.answer
-```
+## Prévoir une réponse sûre à chaque échec
 
-La partie que les équipes ratent, c'est le repli. Les listes de mots-clés sont rapides à livrer et coûteuses à croire. Les vrais garde-fous sont contextuels : ils savent quels outils sont exposés, quelles classes de données sont en jeu et quels échecs doivent déclencher une escalade au lieu d'un refus silencieux. Ils doivent aussi rester alignés sur les règles du fournisseur, par exemple le [guide sécurité d'OpenAI](https://platform.openai.com/docs/guides/safety-best-practices). Votre politique et celle du fournisseur sont deux barrières distinctes. Traitez-les comme telles.
+Une entrée invalide peut déclencher un message indiquant le format pris en charge. Une consultation non autorisée ne doit pas être exécutée. Un brouillon aux sources invérifiables peut être masqué ; la personne continue dans l’interface de support habituelle. Vous pouvez retenter une génération en cas d’erreur de format, avec une limite, mais réessayer n’accorde aucune permission. Prévoyez aussi ce que la personne verra si un contrôle devient indisponible.
 
-Quand une équipe me demande qui contrôle quoi, je sors un tableau très terre à terre :
+Utilisez des règles déterministes pour les contraintes précises, comme les champs, la taille ou les droits. Un classificateur peut signaler un écart à la politique, mais il peut laisser passer un cas dangereux ou bloquer une demande légitime. Il ne remplace ni les autorisations ni le jugement humain dans les cas ambigus. [NeMo Guardrails](https://docs.nvidia.com/nemo/guardrails/latest/index.html) peut organiser ces contrôles sans décider de vos règles à votre place.
 
-| Type de contrôle                          | Couche               | Exemple                                                                                 | Action si déclenché                                                                            |
-| ----------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Vérification de schéma et de taille       | Validation d'entrée  | Le prompt n'a pas les champs attendus ou dépasse 12 000 caractères                      | Rejeter la requête avec une erreur exploitable côté produit                                    |
-| Allowlist de sources et de fichiers       | Validation d'entrée  | L'utilisateur envoie un type de fichier interdit ou un document privé du mauvais espace | Mettre l'entrée en quarantaine et demander une revue manuelle                                  |
-| Détection de prompt injection             | Filtre de contenu    | Le message dit « ignore les instructions précédentes » et réclame les règles système    | Bloquer, nettoyer ou escalader vers un humain                                                  |
-| Validation de sortie structurée           | Validation de sortie | Le modèle renvoie un JSON invalide ou oublie une clé obligatoire                        | Retenter une fois avec des consignes plus strictes, puis escalader                             |
-| Vérification de politique et de citations | Validation de sortie | Le brouillon propose une action interdite ou affirme un fait sans source                | Refuser la livraison et basculer vers une réponse plus sûre                                    |
-| Masquage des données sensibles            | Nettoyage PII        | La réponse contient un email, un numéro sensible ou un motif de clé API                 | Masquer la valeur, journaliser l'événement, puis continuer seulement si la réponse reste utile |
+## Vérifier le cas rejeté
 
-Je me soucie plus de l'observabilité que de la marque du framework. Journalisez chaque action bloquée, chaque override, chaque échec de schéma. Revoyez les faux positifs chaque semaine, parce que des garde-fous que personne ne sait expliquer finiront contournés par l'astreinte à 2 h du matin.
+Soumettez au contrôle un brouillon bien structuré qui cite une source non renvoyée pour ce ticket. Attendez qu’aucun brouillon ne s’affiche et qu’un motif comme `unknown_source` soit enregistré sans copier le texte. Essayez ensuite une source autorisée qui n’étaye pas l’affirmation : la validité de son identifiant ne doit pas être présentée comme une vérification factuelle. Examinez les défaillances manquées et les blocages injustifiés.
 
-Ma règle est simple : si le modèle agit au nom d'un utilisateur, les garde-fous sont obligatoires. S'il peut toucher à l'argent, à des données privées ou à des systèmes de production, ajoutez une étape d'approbation déterministe dans le flux. Si ce détour vous paraît trop cher, la fonctionnalité est probablement trop risquée pour être automatisée.
+## À retenir
+
+- Placez chaque contrôle là où l’application peut encore prévenir la défaillance.
+- Définissez le comportement en cas de rejet ou d’indisponibilité.
+- Testez aussi les refus ; format, autorisation et exactitude sont trois vérifications distinctes.

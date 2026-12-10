@@ -1,6 +1,6 @@
 # Handbook
 
-Bilingual learning paths and reference guides for AI, software architecture, and developer tools.
+Bilingual learning paths and short lessons on AI, software architecture, and developer tools.
 
 ## Run locally
 
@@ -13,20 +13,20 @@ pnpm dev
 
 `pnpm build` creates a static site in `dist/client`. Run `pnpm preview` to serve those exact files locally. To check changes, run `pnpm lint`, `pnpm format:check`, `pnpm typecheck` (after the build), `pnpm test`, and `pnpm test:e2e` (after `pnpm exec playwright install chromium`).
 
-French is served at `/`, `/guides/`, and unprefixed catalog and guide URLs. English uses the same paths under `/en/`. Old `/fr/` URLs are not redirected. The former `/en/library/` URL still redirects to `/en/`.
+French is served at `/`, `/guides/`, and unprefixed learning path and lesson URLs. English uses the same paths under `/en/`. A lesson also has a path-specific reading URL when followed as part of a learning path.
 
 ## Site theme
 
 Handbook uses a dark theme regardless of the system color preference. `src/handbook.css` defines the shared palette, `src/catalog-library.css` styles the homepage and catalog cards, and `src/guide-page.css` styles the reading layout.
 
-Guide index filters for topics and difficulty can be shared in the URL.
+Lesson index filters for topic and difficulty can be shared in the URL.
 
-## Edit a guide
+## Edit a lesson or path
 
-- Keep French and English bodies in sibling `<guide-id>.fr.md` and `<guide-id>.en.md` files.
-- Edit localized titles and descriptions and shared publication metadata in the catalog’s `catalog.json`. `content/library.json` sets category and catalog order; the `guides` array in each catalog sets guide order.
-- Keep unfinished guides marked `draft`. Set the shared status to `published` once both translations and `publishedAt` are ready. A publication date is displayed, not scheduled. Drafts are not included in the site.
-- Add a bullet list immediately after an `À retenir` / `Key takeaways` heading to surface it in the reading sidebar. Place `<!-- guide-steps -->` on a separate line before an ordered list to display it as step cards.
+- Keep French and English lesson bodies in sibling `<guide-id>.fr.md` and `<guide-id>.en.md` files. Center each lesson on one objective, with a concrete example and a short `À retenir` / `Key takeaways` recap.
+- Edit localized titles and descriptions and shared publication metadata in the source catalog’s `catalog.json`. Keep unfinished lessons marked `draft`. Publish once both translations and `publishedAt` are ready. The date does not schedule publication.
+- `content/library.json` orders the topics and source catalogs. Each published catalog supplies a path with the title and description from its `catalog.json`, using the published lessons in `guides` order. Use `catalogLessons` to select and order lessons for an existing catalog path, or `learningPaths` to add a standalone path before the catalog paths. Both accept `catalog-id/guide-id` references so lessons can be shared without duplicating their text. Use `featured` to mark a standalone path as recommended on the home page.
+- Use `prerequisites` in `content/library.json` to link to recommended lessons with the same reference format. Prerequisites are suggestions, not access restrictions.
 
 ## Publish
 

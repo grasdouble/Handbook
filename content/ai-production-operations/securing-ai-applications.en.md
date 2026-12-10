@@ -1,42 +1,23 @@
+A support assistant drafts summaries from sign-in tickets and product documentation. Its purpose is narrow: help a signed-in employee review a ticket they already have permission to see. Use that purpose to decide which security checks belong at the application boundary, without asking the language model to enforce them.
 
-Your demo works. Then someone asks the question that changes the mood fast: what stops this assistant from leaking data, calling the wrong tool, or burning your budget overnight? You do not need a bunker on day one, but you do need doors that lock.
+## Check who may access each record
 
-The first useful mindset shift is to see an AI feature as a small system, not just a prompt plus a model. It has inputs, secrets, permissions, logs, tools, rate limits, and failure modes. The [OWASP LLM Top 10](https://genai.owasp.org/llm-top-10/) helps beginners because it maps the common ways these systems fail, including prompt injection, a trick where user text tries to override your rules.
+Start by drawing the boundaries between the employee, your application, and the systems holding the data. Authentication tells the application who is making the request. Authorization answers a different question: may that person read this particular ticket? Apply both on the server before reading the ticket. If the model asks a lookup tool for more material, that tool checks access again, using the authenticated identity from the application rather than an identity suggested by the model.
 
-My opinionated rule is simple: treat the model like a clever intern, helpful and fast, but never the final authority on safety. That choice makes the next step obvious.
+In this workflow the tools are read-only. The application does not give the assistant credentials for changing accounts or sending messages. Check request shape, file type, and size before processing, but do not confuse a valid request with an authorized one. The [Apps SDK security guide](https://developers.openai.com/apps-sdk/guides/security-privacy) describes the distinction in tool integrations.
 
-Start with identity and permissions. The model should act for a known user or service, never as a hidden super-admin. If your app exposes tools, each tool should check authorization again on the server, because [Apps SDK security](https://developers.openai.com/apps-sdk/guides/security-privacy) explicitly recommends least privilege, explicit consent, input validation, and scope checks on every tool call.
+## Protect data and bound work
 
-Next, protect data before you chase fancy defenses. Keep prompts short, remove secrets, and decide what you will log before shipping. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data) explains that API content may appear in abuse monitoring logs by default and documents options such as Modified Abuse Monitoring and Zero Data Retention for eligible customers. That matters because your own traces and debug logs are often easier to leak than the model itself.
+Send only the excerpts needed for the summary, not a complete account history. Keep credentials on the server and out of the model context, and validate the shape of the draft before passing it to the interface. A well-formed draft is still a proposal, not permission to change a record. Staff can review it in the ticket workspace. If a provider processes the input, verify the applicable [data controls](https://developers.openai.com/api/docs/guides/your-data) for the endpoint you use.
 
-Then add layers. I would do it in this order, because boring controls usually save beginners first:
+Use request-size limits, timeouts, and per-user quotas to limit the work one request or user can trigger. If a dependency is unavailable, show the original ticket when the user is authorized to read it rather than presenting an unverified summary. Give operators a way to disable summarization without disabling ordinary support work.
 
-- Input controls: validate file type, size, source, and allowed actions before text reaches the model.
-- Output controls: validate structured output and stop dangerous tool calls instead of hoping the model behaves.
-- Operational controls: add rate limits, budget caps, monitoring, and audit logs so one bad prompt cannot turn into a long outage.
-- Recovery controls: keep timeouts, retries, fallbacks, and a kill switch ready for the day something goes sideways.
+## Keep useful evidence without copying the ticket
 
-If I had to sketch the first sane path on a whiteboard, it would look like this:
+Record the request ID, operation, outcome, and policy version in a restricted audit log. Use distinct outcomes for access denied, upstream timeout, and invalid output, so reviewers can distinguish a blocked request from an outage. In a local fixture, try a valid ticket identifier for a synthetic record the employee cannot view. Expect access denial before inference, no summary, and a denial event without the ticket contents. The [OWASP LLM Top 10](https://genai.owasp.org/llm-top-10/) can help identify other boundaries to review.
 
-```mermaid
-flowchart LR
-  A["Network"] --> B["Authentication"]
-  B --> C["Input sanitization"]
-  C --> D["LLM"]
-  D --> E["Output filtering"]
-  E --> F["Audit log"]
-```
+## Key takeaways
 
-[OpenAI safety](https://developers.openai.com/api/docs/guides/safety-best-practices) recommends adversarial testing, human review for high-stakes uses, constrained input and output, and a clear way for users to report problems, which is exactly why layered controls work better than one big prompt.
-
-I would also map the ugly failure modes explicitly, because “we take security seriously” is not a control:
-
-| Threat            | Control                                             | Layer              | Mitigation                                                                     |
-| ----------------- | --------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------ |
-| Prompt injection  | Instruction hierarchy plus prompt-pattern detection | Input sanitization | Catch override attempts early and route suspicious requests to a safer path    |
-| Data exfiltration | Tool allowlist and scoped server-side authorization | Authentication     | Stop the model from reading or exporting data outside the caller’s permissions |
-| Model inversion   | Rate limits, response shaping, and abuse monitoring | Network            | Slow down extraction attempts and flag repeated probing patterns               |
-| Jailbreak         | Safety policy checks and constrained output formats | Output filtering   | Block unsafe completions before they reach the user or a downstream tool       |
-| PII leakage       | Redaction rules and log scrubbing                   | Audit log          | Remove sensitive values from responses and traces before they spread           |
-
-If you want one decision rule, use this: any tool that can spend money, change data, or contact someone should require an extra server check or a human approval step before the model acts.
+- Authenticate the caller and authorize access at every data boundary.
+- Give the assistant only the data and capabilities needed for the task.
+- Bound work and record decisions without copying private content into logs.

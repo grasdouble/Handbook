@@ -1,12 +1,29 @@
+When a staff member asks, “I changed phones; how do I sign in?”, a support assistant needs the current recovery instructions, not a confident guess from old training data. This lesson explains what retrieval-augmented generation (RAG) does, how a simple request flows, and when it is a better fit than changing the model.
 
-You've shipped a chatbot. It sounds sure of itself, then invents an answer about a pricing rule you changed yesterday. That kind of miss is enough to make people doubt the whole feature.
+## The retrieval-then-generation idea
 
-The answer to that problem is what the original [RAG paper](https://arxiv.org/abs/2005.11401) calls **Retrieval-Augmented Generation**. The name sounds academic, but the idea is practical: before the model answers, the system looks up relevant passages in an external source and places them in the prompt. **Retrieval** is the lookup step. **Generation** is the writing step that follows. I would explain it as an open-book exam: the model still writes the answer, but it gets to open the right pages first.
+RAG combines two steps. **Retrieval** searches an external collection for passages relevant to a question. **Generation** gives those passages to a language model, which uses them to compose a response. The original [RAG paper](https://arxiv.org/abs/2005.11401) describes this pairing of a generator with retrieved knowledge; in a product, the collection might be dated help pages or approved internal procedures.
 
-To make that lookup possible, many teams use [embeddings](https://platform.openai.com/docs/guides/embeddings), numerical vectors that place similar pieces of text near one another. The question is turned into an embedding too. A search library such as [FAISS](https://faiss.ai/) can then compare those vectors and return the nearest chunks, meaning small slices of documents, instead of scanning every paragraph one by one.
+Imagine an internal support assistant with access to published sign-in guides and a read-only synthetic ticket. A staff member asks how to recover access after replacing a phone. The system retrieves the current multi-factor recovery page, includes its title, date, and source in the prompt, then asks the model to explain the documented steps. A human must confirm any consequential account change; retrieval and generation do not perform it.
 
-This is the beginner mistake I see all the time: people expect the model to "know" a new document right after they upload it. It does not work that way. RAG does not retrain the model. It gives the model relevant context at answer time. If what you really need is a model that follows a house style or a fixed output format more consistently, I would look at [fine-tuning](https://platform.openai.com/docs/guides/fine-tuning). If what you need is access to changing documents, I would pick RAG first almost every time.
+## What happens before an answer
 
-The tricky part, and yes, this is the part tutorials love to skip, is that RAG only helps when retrieval is good. If the system pulls the wrong chunk, the model can still produce a polished wrong answer. That is why chunking, metadata, permissions, and source quality matter early. Chunking means splitting a long document into smaller pieces. Metadata means labels such as title, product area, or date. Permissions decide which documents a given user is allowed to retrieve. None of that is glamorous, but that is where trust is won or lost.
+Documents are prepared for search, often by splitting long pages into smaller passages called **chunks** and attaching metadata such as product, language, date, or access scope. With semantic search, an [embedding](https://platform.openai.com/docs/guides/embeddings) represents each passage as a vector; the question is embedded in the same way, and a search system finds nearby candidates. Other retrieval methods can use exact terms. The model receives only selected passages, rather than automatically absorbing every document.
 
-My rule of thumb is blunt: use RAG when the answer should come from documents that change, stay private, or need to be cited. Skip it when five short, stable facts already fit cleanly in the prompt.
+The retrieved text is evidence to inspect, not a guarantee of truth. If the index still contains last year’s recovery page, if the user lacks permission, or if the relevant paragraph was split away from its qualification, an answer may be wrong. Keep provenance and dates with results, apply access rules during retrieval, and let the assistant say the supplied material does not answer the question.
+
+## What RAG is not
+
+RAG does not retrain the model or permanently teach it a new fact. Updating the source and making the index reflect that update changes what can be retrieved; it does not change the model’s parameters. If a team wants a more consistent tone or output format, [fine-tuning](https://platform.openai.com/docs/guides/fine-tuning) may address that behavior, but it is not a substitute for finding today’s policy. A small, stable set of facts can simply be placed in a carefully maintained prompt instead.
+
+RAG also does not remove hallucinations. The model can misunderstand sound evidence, and a plausible answer can exceed what its passages support. For sign-in instructions, cite the dated page and ask a human to confirm consequential changes rather than letting an answer trigger them.
+
+## When it fits
+
+Use RAG when answers depend on controlled documents that change, are private, or need a source readers can verify. It is especially useful when the relevant fact is one passage among many and cannot be named in advance. Skip a retrieval service for a handful of short, stable facts that fit clearly in a prompt. In either case, check that the source is current, the user is allowed to see it, and the answer stays within its evidence.
+
+## Key takeaways
+
+- RAG retrieves passages first, then gives them to a model for an answer.
+- It supplies context at answer time; it does not update model training.
+- Retrieval improves access to evidence, not the evidence’s accuracy or the model’s judgment.

@@ -1,30 +1,25 @@
+Cette leçon vous aide à choisir entre un agent IA et un workflow fixe pour une tâche de support. Nous suivrons un assistant interne qui lit une documentation datée sur la connexion et un ticket synthétique, puis rédige une réponse destinée à une personne qui la vérifiera.
 
-Appeler “agent” n’importe quelle feature de chat semble anodin, jusqu’au jour où l’équipe ops demande un SLA et que personne n’est capable d’expliquer ce que le système a le droit de faire à l’étape sept.
+## Reconnaître la boucle
 
-Ma définition est volontairement étroite. Un agent IA, c’est une boucle pilotée par le modèle qui observe un état, choisit une action, appelle des outils, puis continue tant qu’aucune règle d’arrêt ne coupe le jeu. Le guide [Anthropic](https://www.anthropic.com/engineering/building-effective-agents) pose la frontière que j’utilise en pratique : un chemin codé d’avance, c’est un workflow ; un choix dynamique d’outils, c’est un comportement agentique. La doc [OpenAI sur l’exécution](https://platform.openai.com/docs/guides/agents/running-agents) décrit exactement la même boucle : appel modèle, inspection de la sortie, exécution d’outils ou handoff, arrêt seulement quand un vrai point de sortie est atteint.
+Un agent IA est une boucle pilotée par un modèle : le modèle observe l’état courant, propose une étape suivante et utilise son résultat pour décider quoi faire ensuite. Un chat avec outils qui répond une seule fois sans agir n’est pas nécessairement un agent. Et tout processus en plusieurs étapes n’est pas agentique : un workflow peut suivre une séquence fixe écrite par l’équipe de développement. La distinction utile est de savoir si l’étape suivante est choisie en fonction de la situation.
 
-Ça n’a de sens que quand l’environnement résiste. Les résultats de recherche changent. Les API tombent. La meilleure action suivante dépend de ce qui vient juste de se passer. Si ton flux ressemble à “classifier, rédiger, renvoyer”, un agent t’achète de la latence, de la variance et une surface d’incident pour aucun bénéfice.
+Dans notre exemple, un workflow fixe pourrait toujours chercher le guide de connexion, comparer l’erreur indiquée dans le ticket et rédiger une réponse. Un agent pourrait décider qu’il lui faut aussi le guide de récupération de compte après avoir vu le premier résultat. Le [guide d’Anthropic sur les agents efficaces](https://www.anthropic.com/engineering/building-effective-agents) compare workflows et agents ; le [guide d’exécution d’OpenAI](https://platform.openai.com/docs/guides/agents/running-agents) décrit la boucle entre modèle, outil et résultat.
 
-Ce que les équipes sous-estiment, c'est l'exploitation. Un vrai agent n'est pas juste un prompt plus malin. C'est un runtime avec des quotas, des traces, des permissions d'outils, des conditions d'arrêt et un chemin d'escalade humaine. Le guide [OpenAI sur l'observabilité](https://platform.openai.com/docs/guides/agents/integrations-observability) traite les traces comme une brique de base, et le guide [OpenAI sur les garde-fous](https://platform.openai.com/docs/guides/agents/guardrails-approvals) dit noir sur blanc que les actions risquées doivent pouvoir se mettre en pause pour validation ou approbation humaine. Si tu ne peux pas inspecter chaque étape après un incident, tu n'as pas un agent, tu as une responsabilité juridique avec une belle démo.
+## Garder les actions dans une limite
 
-Si ça te paraît encore flou, voilà le contrat minimal que je veux voir avant d’appeler quelque chose un agent :
+La proposition du modèle ne vaut pas autorisation. L’application décide des outils disponibles, vérifie chaque demande et exécute une opération autorisée avec les droits de la personne concernée. Dans cette leçon, l’assistant peut rechercher dans un ensemble en lecture seule de documents produit datés et consulter un ticket synthétique. Il peut fournir un brouillon, mais ne peut ni modifier un compte, ni envoyer un message, ni changer un dossier de support. Une personne confirme toute modification importante d’un compte selon la procédure habituelle.
 
-```ts
-const supportAgent = {
-  goal: 'Resolve tier-1 support tickets without unsafe side effects',
-  maxIterations: 6,
-  maxWallTimeMs: 12_000,
-  allowedTools: ['search_docs', 'lookup_order', 'draft_email'],
-  requireApprovalFor: ['send_email', 'issue_refund'],
-  onStep(step) {
-    traceStep(step); // stocke sortie modèle, args outil, latence, résultat
-  },
-  onBudgetExceeded(context) {
-    handOffToHuman(context);
-  },
-};
-```
+Donnez à la boucle une règle d’arrêt, par exemple : « le guide cité explique l’erreur signalée », ainsi qu’un petit budget d’actions et de temps. Si les preuves manquent, si les sources se contredisent ou si une limite est atteinte, arrêtez-vous et demandez l’aide d’une personne au lieu d’inventer la suite. Consignez la question, l’outil choisi, les identifiants des résultats et la raison de l’arrêt pour permettre une revue. Le [guide d’observabilité d’OpenAI](https://platform.openai.com/docs/guides/agents/integrations-observability) et ses [conseils sur les validations](https://platform.openai.com/docs/guides/agents/guardrails-approvals) traitent de ces enjeux opérationnels.
 
-À l’échelle, la vraie question d’architecture n’est pas “est-ce que le modèle peut décider de l’étape suivante ?”. En général, oui. La vraie question, c’est si le business accepte le rayon d’explosion quand cette décision est mauvaise. Mauvais usage d’outil, boucle qui s’emballe, écritures non idempotentes : quand le trafic monte, ça arrête d’être des edge cases. Ça devient ton mardi normal.
+## Choisir la forme la plus simple
 
-Ma règle est simple : si le job tient en moins de trois étapes déterministes, ou si le business ne peut pas tolérer une pause d’approbation, ne livre pas un agent. Livre un workflow et laisse ton pager tranquille.
+Préférez un workflow ordinaire si les mêmes étapes connues conviennent à chaque demande, si le délai doit être prévisible ou si même un brouillon ne peut pas être vérifié. Utilisez un agent seulement lorsque la prochaine recherche utile dépend des éléments qui viennent d’être obtenus. Commencez par un objectif étroit et des outils en lecture seule ; n’élargissez le périmètre que si une évaluation révèle un besoin réel.
+
+Par exemple, « trouver la consigne de connexion datée correspondant à ce ticket synthétique et rédiger une réponse avec citation » est limité. « Résoudre tous les problèmes de connexion » ne l’est pas : cette formulation masque les vérifications d’identité, les modifications de compte et les résultats incertains. Réservez ces décisions à une personne qualifiée. Une bonne question de revue consiste à vérifier que chaque étape possible est compréhensible, autorisée et réversible avant que le modèle ne la propose.
+
+## À retenir
+
+- Un agent choisit les étapes dans une boucle pilotée par modèle ; un workflow suit un chemin fixe.
+- Les outils et les règles d’arrêt, pas un prompt, définissent les limites.
+- Commencez par des preuves en lecture seule et un brouillon relu par une personne.

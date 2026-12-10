@@ -1,69 +1,31 @@
+Estimer la mémoire à partir de la taille téléchargée du modèle est trompeur : un modèle qui résume des tickets de support a aussi besoin de place pour son runtime et les requêtes actives. Apprenez à faire une estimation avec des unités cohérentes, puis à repérer ce qu'elle omet avant de choisir un GPU.
 
-Vous choisissez un modèle pour un GPU de 24 Go, il démarre une fois, puis le premier vrai prompt finit en out-of-memory. Je tombe dans ce piège chaque fois que j'estime à partir de la taille du téléchargement au lieu de la mémoire qui apparaît vraiment à l'exécution.
+## Convertir le nombre de paramètres en octets
 
-Pendant l'entraînement, la [mémoire GPU](https://huggingface.co/docs/transformers/main/model_memory_anatomy) part aussi dans les activations et les tenseurs temporaires, et pendant l'inférence le [KV cache](https://huggingface.co/docs/transformers/main/cache_explanation) grossit avec les tokens et les requêtes concurrentes. C'est pour ça que « les poids tiennent » ne veut pas dire « le service tient ».
+Pour obtenir une borne basse approximative, multipliez le nombre de paramètres par les octets nécessaires à leur stockage. Un modèle de 7 milliards de paramètres en FP16 ou BF16 demande environ 14 milliards d'octets : 14 Go en unités décimales, soit environ 13,0 Gio. Le même nombre de paramètres en FP32 représente environ 28 Go, soit 26,1 Gio. Les outils GPU peuvent afficher des Gio alors que la fiche produit annonce des Go : comparez donc les mêmes unités. FP16 et BF16 utilisent tous deux deux octets par valeur ; leurs formats numériques diffèrent, mais pas leur taille nominale en mémoire.
 
-Je préfère les choix un peu ennuyeux, parce que les choix ennuyeux survivent au trafic. Si un modèle ne tient qu'après des réglages héroïques, je le quantize d'abord avec [bitsandbytes](https://huggingface.co/docs/transformers/main/quantization/bitsandbytes) dans la pile Hugging Face, ou je bascule vers [llama.cpp](https://github.com/ggml-org/llama.cpp) et GGUF pour une machine locale ou edge avant d'accuser CUDA.
+| Représentation des poids | Octets nominaux par paramètre | Ce que représente l'estimation |
+| --- | ---: | --- |
+| FP32 | 4 | Stockage des poids en pleine précision uniquement |
+| FP16 ou BF16 | 2 | Stockage des poids en précision réduite uniquement |
+| 8 bits | 1 | Stockage nominal des poids basse précision |
+| 4 bits | 0,5 | Valeur idéale après empaquetage, avant métadonnées |
 
-La première estimation à laquelle je fais confiance reste volontairement grossière, et je garde le terme du cache explicite parce qu'il dépend de l'architecture, du type de cache, et des réglages de serving. Si vous utilisez [vLLM](https://docs.vllm.ai/en/latest/configuration/optimization/) ou ses [engine args](https://docs.vllm.ai/en/latest/configuration/engine_args.html), c'est cette ligne qui décide si vous obtenez un débit stable ou de la préemption sous charge.
+Ces chiffres ne correspondent pas aux besoins complets du GPU. Les formats quantifiés peuvent ajouter des échelles, des points zéro ou d'autres métadonnées ; certains modules peuvent rester en précision supérieure. Les kernels, réservations de l'allocator, espaces de travail temporaires et la fragmentation consomment aussi de la mémoire.
 
-Quand je veux valider un plan en deux minutes, je ramène le sujet à deux tableaux sans glamour : combien coûte un paramètre selon la précision, puis quels postes de mémoire s'empilent vraiment à l'exécution.
+## Séparer les postes du serving et de l'entraînement
 
-| Précision | Octets/paramètre | Exemple de VRAM (modèle 7B) | Usage                                                                                                         |
-| --------- | ---------------: | --------------------------: | ------------------------------------------------------------------------------------------------------------- |
-| fp32      |                4 |                    ~26,1 Go | Debug, vérifications numériques, ou vieux chemins d'entraînement pas encore modernisés                        |
-| bf16      |                2 |                    ~13,0 Go | Mon choix par défaut pour l'entraînement sur des GPU récents qui le supportent bien                           |
-| fp16      |                2 |                    ~13,0 Go | Entraînement en précision mixte ou inférence sur du matériel plus à l'aise en fp16 qu'en bf16                 |
-| int8      |                1 |                     ~6,5 Go | Compression rapide pour l'inférence quand je veux limiter la casse sur la qualité                             |
-| int4      |              0.5 |                     ~3,3 Go | Déploiement local ou edge assez agressif, quand faire rentrer le modèle compte plus que la pureté du résultat |
+Pour un processus de serving, commencez par les poids, le KV cache et les surcoûts du runtime. Le cache clé-valeur conserve les clés et valeurs d'attention des tokens déjà traités ; sa taille augmente avec la longueur des séquences et le nombre de séquences simultanées. Pour une séquence, une expression utile dépendant du modèle est `2 × couches × têtes KV × dimension des têtes × octets par valeur du cache × tokens en cache`. Le facteur deux correspond aux clés et aux valeurs. L'architecture, la précision du cache et les choix du moteur changent le résultat : utilisez la configuration du modèle et du moteur plutôt qu'une valeur universelle par token.
 
-| Composant VRAM        | Formule                                                   | Notes                                                                                                                   |
-| --------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Poids du modèle       | `params × octets_par_paramètre`                           | Le minimum incompressible ; c'est le chiffre que tout le monde regarde sur la model card avant de sous-estimer le reste |
-| États de l'optimiseur | `params × multiplicateur_optimiseur × octets_état`        | Présents seulement en entraînement ; avec Adam, ils coûtent souvent plus cher que les poids eux-mêmes                   |
-| Gradients             | `params × octets_gradient`                                | Eux aussi réservés à l'entraînement ; même forme que les poids, donc la facture monte très vite                         |
-| Activations           | `batch × séquence × hidden × couches × octets_activation` | Le terme le moins stable ; il explose avec les contextes longs, les gros batches et l'absence de checkpointing          |
+L'entraînement ajoute des postes absents de cette estimation de serving : gradients, états de l'optimiseur et activations. La taille du batch, la longueur des séquences, l'optimiseur, la précision et le checkpointing des activations les modifient. N'appliquez pas un multiplicateur d'entraînement à une estimation de serving et ne supposez pas qu'un chiffre limité aux poids les inclut.
 
-Avant de toucher aux flags de l'allocator, je pose une estimation de coin de table comme celle-ci :
+## Utiliser l'estimation comme borne de planification
 
-```ts
-type Precision = 'fp16' | 'int8' | 'int4';
+Pour un ticket de connexion synthétique en lecture seule, estimez d'abord les poids, puis ajoutez le cache correspondant à la longueur maximale prévue du prompt et de la génération ainsi qu'aux séquences simultanées. Ajoutez séparément une marge pour le runtime. Le calcul ne prédit ni le pic réellement alloué, ni la vitesse, ni une concurrence sûre : vérifiez ces points avec le modèle, le moteur et une charge représentative avant le déploiement. Gardez les documentations produit datées comme contexte récupéré, pas comme poste de mémoire.
 
-const BYTES_PER_PARAM: Record<Precision, number> = {
-  fp16: 2,
-  int8: 1,
-  int4: 0.5,
-};
+Point de contrôle : calculez uniquement la taille des poids pour 7 milliards de paramètres en FP16. Résultat vérifiable : 14 Go décimaux, soit environ 13,0 Gio, avant le cache, le runtime et les autres allocations. Si la mémoire réellement disponible sur une carte est inférieure à cette valeur, les poids ne peuvent pas y tenir sous cette représentation. S'ils y tiennent, cela ne prouve toujours pas que le service y tiendra.
 
-type VramInput = {
-  paramsBillions: number; // 7 pour un modèle 7B
-  precision: Precision; // précision des poids après quantization
-  contextTokens: number; // budget prompt + génération gardé en cache
-  concurrentRequests: number; // nombre maximal de séquences simultanées
-  kvCacheKbPerToken: number; // valeur mesurée ou estimée pour votre moteur
-  runtimeOverheadGb?: number; // kernels, marge allocator, buffers framework
-  safetyMargin?: number; // gardez 0.2 pour 20 % de marge
-};
-
-export function estimateVramGb({
-  paramsBillions,
-  precision,
-  contextTokens,
-  concurrentRequests,
-  kvCacheKbPerToken,
-  runtimeOverheadGb = 2,
-  safetyMargin = 0.2,
-}: VramInput) {
-  const weightGb = (paramsBillions * 1e9 * BYTES_PER_PARAM[precision]) / 1024 ** 3;
-  const kvCacheGb = (concurrentRequests * contextTokens * kvCacheKbPerToken) / 1024 ** 2;
-  const baseGb = weightGb + kvCacheGb + runtimeOverheadGb;
-
-  return {
-    breakdown: { weightGb, kvCacheGb, runtimeOverheadGb },
-    baseGb,
-    recommendedGb: baseGb * (1 + safetyMargin),
-  };
-}
-```
-
-Ce résultat suffit pour tuer tôt un mauvais plan de déploiement. Si `recommendedGb` dépasse la taille de votre carte, je réduirais le contexte ou la concurrence avant de partir à la chasse aux « fuites mémoire ». Si ça ne tient qu'en descendant la marge sous 20 %, partez du principe que ça ne tient pas vraiment.
+## À retenir
+- Convertissez explicitement octets, Go et Gio ; la taille des poids n'est qu'une borne basse.
+- Comptez séparément le cache et le runtime en serving, ainsi que les gradients, états d'optimiseur et activations en entraînement.
+- Traitez une estimation comme un outil de planification, pas comme une mesure du pic de VRAM.

@@ -1,63 +1,31 @@
+À la fin de cette leçon, vous devriez pouvoir reconnaître quand une limite fixe du nombre de candidats est utile et ce qu’elle ne peut pas contrôler. Un assistant de support peut déjà produire des réponses sensées, tout en choisissant parfois une suite peu probable. Le top-k limite le nombre de tokens suivants admissibles à chaque étape ; c’est un plafond numérique, pas un moyen d’imposer des faits ou un format de réponse.
 
-On baisse la température, la réponse attrape quand même un token absurde, et tout le run prend soudain un air maudit. Quand ça arrive, je ne veux pas d’un curseur de créativité un peu plus doux. Je veux une barrière nette.
+## Un plafond fixe sur les candidats
 
-## Le top-k sert justement de barrière nette
+Le modèle attribue des scores aux tokens suivants possibles. Le top-k ne conserve que les `k` candidats les mieux notés, puis la méthode de décodage choisit parmi ceux qui restent. Le plafond garde le même nombre, même lorsque la distribution des probabilités change d’une étape à l’autre. Avec un `k` faible, les options moins bien classées deviennent indisponibles ; avec un `k` plus élevé, davantage de choix du modèle restent possibles. La [documentation de génération Hugging Face](https://huggingface.co/docs/transformers/en/main_classes/text_generation) décrit ce réglage dans Transformers.
 
-Dans [Vertex sampling](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/adjust-parameter-values), le top-k ne garde que les `k` tokens suivants les plus probables, puis `topP` peut encore raccourcir cette shortlist, et la température décide à quel point le choix final favorise les premiers de la file. C’est pour ça que je traite le top-k comme un coupe-traîne, pas comme un synonyme plus chic de contrôle.
+C’est différent du top-p, qui conserve des candidats jusqu’à atteindre une masse cumulée de probabilité choisie. Le top-k peut convenir quand vous souhaitez une liste restreinte de taille fixe ; le top-p adapte cette taille à la distribution de chaque étape. Aucun des deux n’est automatiquement meilleur, et aucun ne fournit les informations manquantes sur un ticket.
 
-[Transformers](https://huggingface.co/docs/transformers/en/main_classes/text_generation) rappelle l’autre point crucial : `top_k` est un réglage de sampling, donc il compte quand `do_sample=True`. Si le sampling est coupé, `top_k` devient un simple décor. Presque tout le monde se fait avoir une fois, donc si c’est déjà votre cas, bienvenue au club.
+Dans la génération Transformers habituelle, le top-k est un réglage d’échantillonnage : si `do_sample` est désactivé, le modifier n’a pas l’effet d’échantillonnage attendu. Les API fournisseurs varient également : certaines exposent ce réglage, certaines le renomment, et d’autres ne l’autorisent pas pour un modèle donné. Consultez le [guide des paramètres Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/adjust-parameter-values) ou la documentation de votre endpoint précis avant de reprendre un preset.
 
-Si vous voulez voir le pipeline en un coup d’œil, c’est le schéma mental que j’utilise.
-
-```mermaid
-flowchart LR
-    A[Scores des tokens] --> B[Plafond top-k]
-    B --> C[Filtre top-p]
-    C --> D[Pondération par température]
-    D --> E[Token suivant]
-```
-
-Avant de comparer les fournisseurs, j’aime bien isoler l’effet dans le plus petit script qui tourne vraiment.
-
-```py
-from transformers import AutoModelForCausalLM, AutoTokenizer
-
-tokenizer = AutoTokenizer.from_pretrained("openai-community/gpt2")
-model = AutoModelForCausalLM.from_pretrained("openai-community/gpt2")
-
-inputs = tokenizer("Explain photosynthesis in one paragraph.", return_tensors="pt")
+```python
 outputs = model.generate(
     **inputs,
-    do_sample=True,      # le sampling doit être actif sinon top_k est ignoré
-    temperature=0.7,     # garde un peu de variété sans ouvrir les vannes
-    top_p=1.0,           # laisse le nucleus sampling neutre pendant le test du top-k
-    top_k=30,            # ne garde que les 30 tokens suivants les plus probables
-    max_new_tokens=120,  # borne le run pendant le réglage
+    do_sample=True,  # active l’échantillonnage
+    top_k=40,        # conserve au plus 40 candidats pour le token suivant
+    max_new_tokens=120,
 )
-print(tokenizer.decode(outputs[0], skip_special_tokens=True))
 ```
+Cet exemple Transformers montre que le top-k n’intervient que si l’échantillonnage est activé ; il ne recommande pas une valeur universelle.
 
-## Le piège suivant, c’est le support côté fournisseur
+## Tester le plafond sans le prendre pour une garantie
 
-Là, je prends clairement position : je ne construirais pas autour du top-k tant que le fournisseur ne l’expose pas explicitement pour le modèle que j’appelle.
+Pour l’assistant de support, vérifiez d’abord que les faits du ticket, la politique et le format de réponse sont clairs. Si la réponse principale est bonne mais que les choix de candidats produisent parfois des suites distrayantes, testez une valeur de top-k prise en charge en gardant le prompt et les autres réglages fixes. Évaluez plusieurs sorties selon les mêmes critères : chacune préserve-t-elle les faits sur la réinitialisation du mot de passe et évite-t-elle de promettre une résolution non vérifiée ? Si le format ou les faits posent problème, corrigez le schéma ou les sources au lieu de réduire la liste de tokens.
 
-| Environnement                                                                                 | Paramètre | Support aujourd’hui                                                    | Ce que je choisirais                                     |
-| --------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------- | -------------------------------------------------------- |
-| Transformers                                                                                  | `top_k`   | Intégré pour la génération en sampling                                 | Mon premier arrêt sur des modèles locaux                 |
-| Anthropic [Messages API](https://docs.anthropic.com/en/api/messages)                          | `top_k`   | Exposé, mais documenté pour des cas avancés                            | Je commencerais par la température                       |
-| Google [GenerationConfig](https://ai.google.dev/api/generate-content#v1beta.GenerationConfig) | `topK`    | Dépend du modèle ; certains modèles Gemini n’autorisent pas ce réglage | Vérifier la capacité du modèle avant de copier un preset |
-| OpenAI [Responses API](https://platform.openai.com/docs/api-reference/responses/create)       | aucun     | Expose `temperature` et `top_p`, pas `top_k`                           | Ne pas prévoir de top-k de ce côté-là                    |
+Un `k` faible ne veut pas dire « sûr », et le top-k ne peut pas limiter de façon fiable le modèle à des actions ou des mots approuvés. Utilisez des validateurs de sortie, des contrôles de politique et de la modération pour ces exigences. Le [guide Vertex AI sur l’IA responsable](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/responsible-ai) présente les garde-fous séparément des réglages d’échantillonnage.
 
-Ce tableau explique aussi pourquoi je continue à voir le top-k surtout comme un outil d’auto-hébergement. Dans les [params vLLM](https://docs.vllm.ai/en/latest/api/vllm/sampling_params.html), `top_k=0` ou `-1` désactive complètement le plafond, et j’aime bien cette franchise : soit on clôture l’ensemble des candidats, soit on ne le fait pas.
+## À retenir
 
-Quand le modèle le supporte vraiment, je pars plus étroit que ce que la plupart des gens imaginent.
-
-| Situation                                                   | `top_k` que je testerais | Pourquoi                                                                |
-| ----------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------- |
-| Extraction stricte ou routage                               | `1`                      | Presque glouton, avec très peu d’espace pour dériver sur le format      |
-| Petit modèle instruct local qui attrape des tokens poubelle | `20` à `40`              | Souvent assez d’air pour la formulation sans rouvrir la longue traîne   |
-| Modèle local plus gros qui sonne trop raide                 | `40` à `80`              | Le desserrer doucement au lieu de sauter directement vers aucun plafond |
-
-Si vous êtes tenté de vendre le top-k comme un réglage de sécurité, je ne le ferais pas. [Responsible AI](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/responsible-ai) donne le meilleur réflexe : garder les filtres de sécurité, l’évaluation et le monitoring séparés des réglages de sampling.
-
-Ma règle par défaut est simple : sur une API hébergée, je commence par la température et je laisse le top-k tranquille tant que la doc de ce modèle précis ne dit pas qu’il existe ; sur un petit modèle auto-hébergé, je démarre autour de `20` à `40`. Si vous changez `top_k` et `top_p` dans la même expérience, arrêtez-vous là et choisissez d’abord quel problème de traîne vous essayez vraiment de corriger.
+- Le top-k limite chaque ensemble de candidats au token suivant à un nombre fixe d’options bien classées.
+- Il n’est utile que si l’échantillonnage est actif et si le modèle prend ce réglage en charge.
+- Il ne valide ni le format ni les faits, et ne rend pas une sortie sûre.

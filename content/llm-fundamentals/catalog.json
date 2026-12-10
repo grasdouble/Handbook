@@ -1,23 +1,23 @@
 {
   "title": {
-    "fr": "Fondamentaux des LLMs",
-    "en": "LLM Fundamentals"
+    "fr": "Approfondir les LLM",
+    "en": "Explore LLMs in depth"
   },
   "description": {
-    "fr": "Concepts de base pour comprendre ce qu'est un LLM et comment il fonctionne",
-    "en": "Core concepts to understand what an LLM is and how it works"
+    "fr": "Après l’introduction, distinguez les usages de l’IA générative et les types de modèles, puis découvrez comment le texte est découpé et représenté.",
+    "en": "After the introduction, distinguish generative AI use cases and model types, then see how text is split and represented."
   },
   "guides": [
     {
       "id": "what-is-artificial-intelligence",
       "status": "published",
       "fr": {
-        "title": "Qu'est-ce que l'Intelligence Artificielle ?",
-        "description": "Une introduction à l'intelligence artificielle, son histoire et les concepts clés derrière les systèmes IA modernes"
+        "title": "L’IA : une méthode au service d’une tâche",
+        "description": "Reconnaître un système d’IA par la tâche qu’il accomplit, sans le confondre avec une intelligence humaine."
       },
       "en": {
-        "title": "What is Artificial Intelligence?",
-        "description": "An introduction to artificial intelligence, its history, and the key concepts behind modern AI systems"
+        "title": "AI: A Method for a Task",
+        "description": "Identify an AI system by the task it performs, without mistaking it for human intelligence."
       },
       "difficulty": "beginner",
       "tags": [
@@ -30,12 +30,12 @@
       "id": "ai-machine-learning-and-deep-learning",
       "status": "published",
       "fr": {
-        "title": "IA, Machine Learning et Deep Learning",
-        "description": "Comprendre la relation entre intelligence artificielle, machine learning et deep learning"
+        "title": "IA, machine learning et deep learning : trois niveaux",
+        "description": "Distinguer IA, apprentissage automatique et apprentissage profond en suivant la chaîne qui produit un résumé de ticket."
       },
       "en": {
-        "title": "AI, Machine Learning, and Deep Learning",
-        "description": "Understand the relationship between artificial intelligence, machine learning, and deep learning"
+        "title": "AI, Machine Learning, and Deep Learning: Three Layers",
+        "description": "Distinguish AI, machine learning, and deep learning by tracing how a support-ticket summary is produced."
       },
       "difficulty": "beginner",
       "tags": [
@@ -66,12 +66,12 @@
       "id": "what-is-an-llm",
       "status": "published",
       "fr": {
-        "title": "Qu'est-ce qu'un LLM ?",
-        "description": "Comprendre ce qu'est un Large Language Model, comment il est entraîné et en quoi il diffère du logiciel traditionnel"
+        "title": "LLM : un assistant qui prédit le texte suivant",
+        "description": "Expliquer comment un LLM génère le résumé d’un ticket à partir d’un prompt et pourquoi cela ne vérifie pas les faits."
       },
       "en": {
-        "title": "What is an LLM?",
-        "description": "Learn what a Large Language Model is, how it is trained, and what makes it different from traditional software"
+        "title": "LLMs: Assistants That Predict the Next Text",
+        "description": "Explain how an LLM generates a ticket summary from a prompt—and why that does not verify its facts."
       },
       "difficulty": "beginner",
       "tags": [
@@ -102,12 +102,12 @@
       "id": "tokens",
       "status": "published",
       "fr": {
-        "title": "Tokens",
-        "description": "Comprendre ce que sont les tokens et pourquoi ils constituent l'unité fondamentale du texte dans les LLMs"
+        "title": "Tokens : les morceaux que le modèle compte",
+        "description": "Comprendre comment le tokenizer découpe le ticket et pourquoi le nombre de tokens compte pour le coût et la limite."
       },
       "en": {
-        "title": "Tokens",
-        "description": "Understand what tokens are and why they are the fundamental unit of text in LLMs"
+        "title": "Tokens: The Pieces a Model Counts",
+        "description": "Understand how a tokenizer splits a ticket and why token counts matter for cost and limits."
       },
       "difficulty": "beginner",
       "tags": [
@@ -140,12 +140,12 @@
       "id": "context-window",
       "status": "published",
       "fr": {
-        "title": "Fenêtre de contexte",
-        "description": "Comprendre ce qu'est la fenêtre de contexte et comment sa taille affecte ce qu'un LLM peut traiter"
+        "title": "Fenêtre de contexte : choisir ce que le modèle garde",
+        "description": "Définir la fenêtre de contexte et choisir quelles informations du ticket lui fournir."
       },
       "en": {
-        "title": "Context window",
-        "description": "Learn what the context window is and how its size affects what an LLM can process"
+        "title": "Context Windows: Choosing What the Model Can Use",
+        "description": "Define the context window and choose which ticket information to provide."
       },
       "difficulty": "beginner",
       "tags": [

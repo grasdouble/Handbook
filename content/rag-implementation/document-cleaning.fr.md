@@ -1,75 +1,20 @@
+Un guide de connexion daté paraît propre jusqu’à ce que l’extraction répète le pied de page, duplique un paragraphe scanné ou transforme un tableau en texte illisible. Dans cette leçon, vous apprendrez à faire du nettoyage une étape d’ingestion vérifiable, qui retire le bruit d’extraction sans effacer les consignes utiles au support.
 
-Ton pipeline RAG a l'air solide sur du Markdown propre, puis un seul PDF scanné empoisonne l'index : pied de page sur chaque page, table des matières collée dans le corps, ligatures qui massacrent les mots, texte OCR dupliqué. Je traite le nettoyage de documents comme de la prévention pour la recherche, pas comme une retouche de mise en forme.
+## Nettoyez prudemment avant de découper
 
-Je l'ai appris à mes dépens. Le texte brut extrait n'est pas neutre. Si tu l'indexes tel quel, le bruit devient lui aussi récupérable. Les en-têtes répétés remontent comme des réponses. Les déchets d'OCR contaminent les voisins sémantiques. Quelques semaines plus tard, tu accuses les embeddings alors que le vrai bug s'est produit à l'ingestion.
+Commencez par préserver le fichier original, son URL source, sa révision, sa date d’effet et le résultat de l’extraction. Inspectez des pages représentatives avant d’écrire des règles de nettoyage : une ligne répétée peut être un pied de page, mais aussi un avertissement important. Ne retirez que les motifs identifiables de façon fiable, par exemple un numéro de page dans une mise en page connue ; normalisez les espaces et l’encodage sans modifier le texte. Gardez les tableaux, titres, listes et références de page ou de section lorsqu’ils portent du sens. Le nettoyage et le chunking sont distincts : produisez d’abord une représentation fidèle, puis choisissez où la découper.
 
-Je nettoie avant le chunking, systématiquement. [Unstructured partitioning](https://docs.unstructured.io/open-source/core-functionality/partitioning) est mon point de départ parce qu'il extrait des éléments typés au lieu d'écraser tout le document en une seule chaîne. Quand le vrai problème est la mise en page, [PyMuPDF blocks](https://pymupdf.readthedocs.io/en/latest/recipes-text.html) me donne les coordonnées et le texte par bloc pour retirer le chrome de navigation de façon déterministe. Et quand le fichier est en réalité un scan, je lance [OCRmyPDF intro](https://ocrmypdf.readthedocs.io/en/latest/introduction.html) d'abord, parce qu'une couche de texte exploitable est un prérequis, pas une finition optionnelle.
+Un parseur qui conserve les éléments typés peut aider. Le [partitionnement Unstructured](https://docs.unstructured.io/open-source/core-functionality/partitioning) expose les éléments du document ; les [blocs de texte PyMuPDF](https://pymupdf.readthedocs.io/en/latest/recipes-text.html) proposent une extraction par blocs utile à l’examen de la mise en page. Un PDF scanné peut nécessiter un OCR avant le nettoyage ; l’[introduction d’OCRmyPDF](https://ocrmypdf.readthedocs.io/en/latest/introduction.html) explique comment ajouter une couche de texte recherchable. Comparez le résultat OCR au document source au lieu de supposer que la reconnaissance est correcte. Si le nettoyage risque de modifier une date, une condition de compte ou la relation entre cellules d’un tableau, demandez une vérification humaine au lieu de corriger silencieusement le document.
 
-Le piège suivant, c'est de mélanger nettoyage et découpe dans la même étape floue. Je les sépare. D'abord je nettoie, ensuite je découpe avec un splitter sensible à la structure comme [LangChain splitters](https://python.langchain.com/docs/concepts/text_splitters/). Je garde aussi les métadonnées source sur chaque chunk, parce que le filtrage et la citation deviennent pénibles dès que les numéros de page disparaissent, et [Pinecone metadata](https://www.pinecone.io/learn/retrieval-augmented-generation/) rappelle bien que la qualité de la recherche ne dépend pas uniquement des embeddings.
+Privilégiez un nettoyage déterministe et versionnez les règles avec la génération de l’index. Évitez de demander à un LLM de réécrire des consignes produit faisant autorité : une paraphrase générée peut perdre une condition et s’audite moins facilement. Si une équipe évalue un nettoyage assisté pour une famille de documents irréguliers, conservez l’original, consignez les changements et exigez une revue avant de rendre le texte consultable. Ne retirez jamais la date ou la version sous prétexte qu’elles semblent répétitives : l’assistant doit distinguer une consigne actuelle d’une ancienne copie.
 
-La version que je mettrais en prod pour la plupart des équipes, c'est un nettoyage déterministe avec des seuils explicites, pas une réécriture par LLM.
+## Comparez le texte nettoyé à la source
 
-```python
-import re
-from pathlib import Path
+Utilisez un ticket support synthétique en lecture seule et une copie de test d’un guide de connexion daté. Comparez le texte extrait avec la page concernée : les étapes de récupération, leur ordre et les libellés de tableau sont-ils intacts ? Les en-têtes répétés sont-ils retirés seulement lorsqu’il s’agit réellement de bruit de mise en page ? Chaque passage nettoyé peut-il être relié à sa page source et à sa révision ? Ces vérifications sont plus utiles que de juger le nettoyage à la longueur du texte obtenu. Gardez un petit exemple avant/après pour chaque changement de règle, afin qu’une autre personne puisse examiner la transformation.
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from unstructured.cleaners.core import clean_extra_whitespace
-from unstructured.partition.pdf import partition_pdf
+Si le résultat perd du contenu utile, corrigez l’extraction ou la règle avant l’indexation ; ne comptez pas sur les embeddings ou les filtres de recherche pour réparer le problème en aval. Si l’OCR est peu fiable ou si la mise en page ne peut être interprétée sans risque, mettez la source à part pour correction manuelle. L’étape d’embedding peut transmettre le texte nettoyé à un fournisseur : retirez donc secrets et détails personnels de tickets avant l’indexation. Gardez les exemples support synthétiques et en lecture seule ; un guide récupéré peut aider à préparer une réponse, mais une personne confirme toute modification conséquente de compte. Le but est d’obtenir un texte fidèle et traçable, plus facile à rechercher, et non de réécrire la source.
 
-HEADER_FOOTER_PATTERNS = [
-    re.compile(r"^page \d+ of \d+$", re.IGNORECASE),
-    re.compile(r"^confidential$", re.IGNORECASE),
-]
-
-
-def clean_and_chunk_pdf(path: str) -> list[dict]:
-    elements = partition_pdf(
-        filename=path,
-        strategy="hi_res",  # garde une extraction sensible à la mise en page
-        infer_table_structure=True,  # évite d'écraser les tableaux en soupe de texte
-    )
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800,  # taille prudente pour la plupart des pipelines d'embeddings
-        chunk_overlap=120,  # garde du contexte entre les frontières de chunks
-    )
-
-    seen = set()
-    chunks = []
-
-    for element in elements:
-        lines = clean_extra_whitespace(str(element)).splitlines()
-        kept_lines = [
-            line.strip()
-            for line in lines
-            if line.strip()
-            and not any(pattern.match(line.strip()) for pattern in HEADER_FOOTER_PATTERNS)
-        ]
-        text = re.sub(r"\s+", " ", " ".join(kept_lines)).strip()
-
-        if len(text) < 40:
-            continue
-        if text in seen:
-            continue
-
-        seen.add(text)
-        page_number = getattr(element.metadata, "page_number", None)
-
-        for chunk in splitter.split_text(text):
-            chunks.append(
-                {
-                    "text": chunk,
-                    "metadata": {
-                        "source": Path(path).name,
-                        "page": page_number,
-                        "element_type": type(element).__name__,
-                    },
-                }
-            )
-
-    return chunks
-```
-
-Je ne paie pour un nettoyage par LLM que lorsqu'une famille de documents est à la fois critique et trop irrégulière pour des regex plus des règles de mise en page, par exemple des factures fournisseurs aux gabarits très différents. Sinon, le coût API, la latence et la pression sur les rate limits font un mauvais échange. Un nettoyage déterministe coûte moins cher, se teste mieux et s'explique mieux quand une équipe juridique ou support demande pourquoi un chunk a disparu.
-
-Ma règle est directe : si le nettoyage retire plus ou moins 20% des caractères, ou si la forme des tableaux change, je relis des échantillons avant d'indexer. Si le même bruit apparaît dans plus ou moins 5% des fichiers, j'automatise le nettoyage. Si c'est plus rare, je corrige ces documents à la main et je garde un pipeline ennuyeux.
+## À retenir
+- Conservez l’original et sa date ; ne retirez que le bruit identifié de façon fiable.
+- Comparez OCR, tableaux et passages importants à la source avant l’indexation.
+- Versionnez les règles de nettoyage et séparez-les des choix de découpage.

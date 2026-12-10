@@ -19,11 +19,18 @@ export function publicPaths(library) {
       base,
       `${base}guides/`,
       ...library.categories.flatMap(({ catalogs }) =>
-        catalogs.flatMap(({ id, guides }) => [
-          `${base}${id}/`,
-          ...guides.map((guide) => `${base}${id}/${guide.id}/`),
-        ]),
+        catalogs.flatMap(({ id, guides }) => guides.map((guide) => `${base}${id}/${guide.id}/`)),
       ),
+      ...library.learningPaths.map(({ id }) => `${base}${id}/`),
     ];
+  });
+}
+
+export function contextualLessonPaths(library) {
+  return languages.flatMap((language) => {
+    const base = localizedBase(language);
+    return library.learningPaths.flatMap(({ id, lessons }) =>
+      lessons.map((lesson) => `${base}learn/${id}/${lesson}/`),
+    );
   });
 }

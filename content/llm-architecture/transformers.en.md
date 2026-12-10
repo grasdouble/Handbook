@@ -1,70 +1,38 @@
+After this lesson, you should be able to distinguish the Transformer architecture from the particular model family built on it. If a support team wants to route tickets, retrieve useful articles, and draft replies, it may need different components for each job. “Use a Transformer” is not yet a complete model choice.
 
-Throw a long brief at a sequence model and you can almost feel the bug report forming: it loses who did what, drops earlier constraints, and somehow sounds confident while drifting away from the task. The move that changed this was the one in [Attention Is All You Need](https://arxiv.org/abs/1706.03762): let every token attend to the others in the same layer instead of forcing the whole computation through a strictly sequential path.
+## What the architecture contributes
 
-## Why this changed day-to-day model work
+The Transformer, introduced in [Attention Is All You Need](https://arxiv.org/abs/1706.03762), uses attention to combine information across token positions, alongside feed-forward layers. Unlike recurrent networks that process a sequence through one step after another, Transformer training can process many positions in parallel, subject to the architecture’s attention mask. That made large-scale training more practical. Full self-attention still has costs that grow with sequence length, so context size and serving performance remain practical constraints.
 
-That design choice fixed a very practical problem. Training became easier to parallelize, and the model no longer had to carry every long-range dependency through one long chain of recurrent steps. The trade-off is still real though: self-attention gets expensive as sequences grow, so transformers solve one bottleneck by making context length a budget you have to manage.
+Attention masks determine which positions can interact. A causal decoder cannot use future tokens when predicting the next one; a bidirectional encoder can use both earlier and later positions in its input. Therefore, not every Transformer is a causal language model, and not every Transformer is designed to generate an open-ended reply.
 
-Once you accept that trade, the next useful question is not “what is a transformer?” but “which transformer shape fits this job?” In practice, the family split into three patterns that still matter: encoder-only models such as [BERT](https://arxiv.org/abs/1810.04805) for representation-heavy work, decoder-only models such as [GPT-3](https://arxiv.org/abs/2005.14165) for next-token generation, and encoder-decoder models such as [T5](https://arxiv.org/abs/1910.10683) when the output should stay tightly anchored to an input.
+## Three common arrangements
 
-When I need a quick mental model, I think in task flow rather than architecture trivia:
+- **Encoder-only**, as in [BERT](https://arxiv.org/abs/1810.04805), builds representations from an input sequence. It is a common fit for classification, ranking, or retrieval tasks; the particular task head and training determine what it can do.
+- **Decoder-only**, as in [GPT-3](https://arxiv.org/abs/2005.14165), uses causal next-token prediction and is widely used for chat, completion, and code generation.
+- **Encoder-decoder**, as in [T5](https://arxiv.org/abs/1910.10683), encodes an input and generates an output conditioned on it, which suits tasks such as translation or controlled rewriting.
+
+These are useful starting patterns, not rigid boundaries. A product can also use a separate embedding model to search for support articles, then pass selected passages to a text generator. Similarity search and generation solve distinct jobs.
 
 ```mermaid
 graph TD
-  Task["Your task"] --> ChoiceA["Classify or retrieve?"]
-  Task --> ChoiceB["Generate text?"]
-  ChoiceA --> Encoder["Encoder-only"]
-  ChoiceB --> ChoiceC["Rewrite input to output?"]
-  ChoiceC --> Decoder["Decoder-only"]
-  ChoiceC --> Seq2Seq["Encoder-decoder"]
+  A[Support task] --> B[Classify or rank]
+  A --> C[Generate a reply]
+  A --> D[Rewrite supplied text]
+  B --> E[Encoder-style model]
+  C --> F[Decoder-only model]
+  D --> G[Encoder-decoder model]
 ```
+The diagram maps common task patterns to starting architectures, not exclusive capabilities.
 
-This is the comparison I actually use when choosing a starting point:
+## Check the system around the checkpoint
 
-| Need                  | Encoder-only                                                   | Decoder-only                                      | Encoder-decoder                                          |
-| --------------------- | -------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
-| Best first choice for | Classification, ranking, retrieval                             | Chat, completion, code generation                 | Summarization, translation, controlled rewriting         |
-| Why I would pick it   | Efficient scoring and strong representations                   | Mature serving path for autoregressive generation | Keeps the source and generated text explicitly connected |
-| First thing to watch  | You still need a separate generation model if the task expands | Latency and token cost climb fast without caching | More moving parts to serve and tune                      |
+Architecture is only one part of a production choice. For a generator, inspect context limits, output length, and serving behavior; a [KV cache](https://huggingface.co/docs/transformers/main/en/cache_explanation) reuses prior keys and values during autoregressive decoding and can reduce repeated work. Hosted APIs also impose [rate limits](https://platform.openai.com/docs/guides/rate-limits), so test realistic ticket lengths rather than relying on a short prompt.
 
-## What I check before I trust a checkpoint
+Finally, retrieved ticket history and help pages are untrusted input, not instructions. The [OWASP prompt-injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) recommends separating trusted instructions from external content and validating outputs that trigger actions. Choose the architecture for the task, then evaluate the whole pipeline against its real data and trust boundaries.
 
-My default is simple: decoder-only for free-form generation, encoder-only for scoring or retrieval, and encoder-decoder only when the output really needs to track the input sentence by sentence. That rule saves a lot of wasted prompt engineering.
+## Key takeaways
 
-The next thing I inspect is generation speed. The [HF caching](https://huggingface.co/docs/transformers/main/en/cache_explanation) docs explain why KV caching matters: during autoregressive decoding, the model can reuse past keys and values instead of recomputing attention over the whole prefix at every step. If a serving stack turns that off or handles it badly, streaming feels sluggish long before model quality is the real issue.
-
-After that, I look at cost and rate limits, because a good architecture choice can still become an expensive product mistake. [OpenAI rate limits](https://platform.openai.com/docs/guides/rate-limits) are a good reminder that hosted APIs can cap both requests and tokens, and some long-context requests sit behind separate limits. That is why I cap `max_new_tokens` early and test with prompts that look like production, not toy examples.
-
-Then I draw the trust boundary. The [OWASP cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) is very clear on the tricky part: if you mix instructions with retrieved pages, emails, or PDFs, malicious text inside those documents can still steer the model. Confusion here is normal because the model sounds like it understands roles perfectly, but your application still has to separate trusted instructions from untrusted content and validate any tool-triggering output.
-
-Before I argue about benchmarks, I like to run one tiny probe locally:
-
-```python
-from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
-import torch
-
-model_id = "gpt2"  # small decoder-only checkpoint for local checks
-prompt = "Alice gave Bob the key because"
-
-config = AutoConfig.from_pretrained(model_id)
-print("model_type:", config.model_type)
-print("is_encoder_decoder:", getattr(config, "is_encoder_decoder", "unknown"))
-print("max_position_embeddings:", getattr(config, "max_position_embeddings", "unknown"))
-print("use_cache:", getattr(config, "use_cache", "unknown"))
-
-tokenizer = AutoTokenizer.from_pretrained(model_id)
-model = AutoModelForCausalLM.from_pretrained(model_id)
-inputs = tokenizer(prompt, return_tensors="pt")
-
-with torch.inference_mode():
-    output_ids = model.generate(
-        **inputs,
-        max_new_tokens=40,  # caps latency and token spend
-        do_sample=False,    # keeps the run deterministic for debugging
-        use_cache=True,     # reuses past keys and values while decoding
-    )
-
-print(tokenizer.decode(output_ids[0], skip_special_tokens=True))
-```
-
-If that quick check shows `use_cache` disabled, a context window smaller than your real documents, or a model family that does not match the task, I would stop there and switch approach. Once your production prompts live near the context ceiling, or your retrieved content is not fully trusted, that is the threshold where pipeline design matters more than another round of prompt tuning.
+- Transformer names describe an architecture; encoder, decoder, and encoder-decoder arrangements behave differently.
+- Causal masking is used for autoregressive prediction, but it is not universal to Transformers.
+- Choose components for their actual jobs and evaluate the full pipeline, including retrieval and trust boundaries.

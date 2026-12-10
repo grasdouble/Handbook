@@ -1,28 +1,29 @@
+L’assistant de support résume un ticket de connexion pour qu’une personne puisse reprendre le dossier. Avant de promettre un budget mensuel, estimez d’abord le coût d’un résumé. Vous pourrez ensuite ajuster l’estimation au volume réel et aux appels que le parcours ajoute.
 
-Vous mettez en ligne une petite fonctionnalité LLM, quelques personnes la testent, et la question gênante tombe tout de suite : on parle de monnaie de poche ou du budget café du mois prochain ? Ne vous inquiétez pas si ça vous paraît encore abstrait, moi aussi j'ai vraiment compris le sujet le jour où j'ai arrêté de chiffrer « l'IA » en bloc pour chiffrer une vraie requête.
+## Compter les tokens facturés
 
-C'est le réflexe que je recommande presque à chaque fois. Une facture mensuelle, c'est juste un coût par requête répété encore et encore, avec quelques surprises agaçantes qui s'ajoutent au passage.
+Un token est un morceau de texte compté par le modèle. Les tokens d’entrée comprennent la consigne, le ticket et les extraits de documentation transmis avec lui. Les tokens de sortie correspondent à ce que le modèle génère. Vérifiez ce que le fournisseur compte dans chaque catégorie : certains modèles facturent aussi des tokens de raisonnement ou distinguent l’entrée ordinaire de l’entrée mise en cache.
 
-Pour chiffrer une requête, il vous faut un mot nouveau : token. Un token, c'est un petit morceau de texte, pas un mot entier, et le guide Anthropic sur le [comptage des tokens](https://docs.anthropic.com/en/docs/build-with-claude/token-counting) montre bien comment les fournisseurs les comptent. Si vous voulez que l'idée arrête de ressembler à de la magie, le [tokenizer OpenAI](https://platform.openai.com/tokenizer) vous laisse coller du texte et voir immédiatement comment il est découpé.
+Pour compter l’entrée, utilisez le [compteur du fournisseur](https://docs.anthropic.com/en/docs/build-with-claude/token-counting) ou relevez l’usage renvoyé par l’API sur quelques cas synthétiques. Pour estimer la sortie, mesurez des résumés de longueurs différentes plutôt que d’utiliser la limite maximale comme si chaque réponse l’atteignait.
 
-Une fois les tokens compris, la surprise suivante arrive avec la facturation. La plupart des API distinguent les tokens d'entrée, le texte que vous envoyez, et les tokens de sortie, le texte généré en retour, et la [tarification OpenAI](https://developers.openai.com/api/docs/pricing) comme la [tarification Anthropic](https://docs.anthropic.com/en/docs/about-claude/pricing) montrent vite pourquoi c'est souvent la sortie qui pique en premier. C'est pour ça que je raccourcirais les réponses avant de toucher à autre chose.
+## Calculer une demande, puis un mois
 
-Le modèle mental que j'utilise tient en trois phrases. Le coût par requête, c'est le coût d'entrée plus le coût de sortie. La base mensuelle, c'est ce coût multiplié par le nombre de requêtes. Le vrai coût mensuel, c'est cette base plus les nouvelles tentatives automatiques, les essais ratés et le pic de trafic que personne n'avait mentionné pendant le cadrage.
+Prenons un tarif **fictif** de 1 USD par million de tokens d’entrée et 4 USD par million de tokens de sortie. Pour un ticket qui consomme 800 tokens d’entrée et 200 de sortie :
 
-Quand je dois expliquer la facture à une équipe produit, je la ramène d'abord à ce tableau.
+- Entrée : 800 ÷ 1 000 000 × 1 USD = 0,0008 USD.
+- Sortie : 200 ÷ 1 000 000 × 4 USD = 0,0008 USD.
+- Total : 0,0016 USD par résumé, soit 48 USD pour 30 000 résumés de ce type.
 
-| Poste de coût    | Formule                                                                                       | Ordre de grandeur typique                                                                             | Levier d'optimisation                                                                                      |
-| ---------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Tokens d'entrée  | `(tokens_entrée / 1M) × prix_entrée`                                                          | Souvent peu coûteux par requête, jusqu'au moment où prompt, historique et contexte retrieval gonflent | Raccourcir le prompt système, plafonner les chunks récupérés et mettre en cache les préfixes réutilisables |
-| Tokens de sortie | `(tokens_sortie / 1M) × prix_sortie`                                                          | C'est souvent la ligne qui pique en premier dès que les réponses s'allongent                          | Baisser le max tokens, demander des formats plus serrés et couper la génération dès que la réponse suffit  |
-| Embeddings       | `(tokens_embeddés / 1M) × prix_embedding`                                                     | Généralement modéré à l'appel, mais visible lors des gros chantiers d'indexation                      | Dédupliquer les documents, chunker proprement et ré-embedder seulement le contenu modifié                  |
-| Fine-tuning      | `tokens_d'entraînement × prix_d'entraînement` plus stockage ou hébergement si facturés à part | Dépense ponctuelle ou périodique, pas une taxe constante par requête                                  | Ne fine-tunez qu'après avoir déjà assaini prompts et retrieval                                             |
-| Hébergement      | `tarif horaire du endpoint ou du GPU × durée d'activation`                                    | Devient dominant dès que vous auto-hébergez ou gardez des endpoints chauds 24/7                       | Autoscaler agressivement, prévoir des périodes froides et ajuster la taille du modèle                      |
+Refaites le calcul avec 400 tokens de sortie. Vous devriez obtenir 0,0024 USD par résumé, soit 72 USD pour le même volume. Le trafic est inchangé : seule la longueur de la réponse explique l’écart. Utilisez les [tarifs publiés](https://developers.openai.com/api/docs/pricing) de votre modèle pour une vraie estimation et gardez les unités visibles dans le calcul.
 
-Les débutants sous-estiment presque toujours cette troisième ligne. Un prompt qui échoue puis repart n'est pas « juste un nouvel essai », c'est un appel payant de plus. Un énorme prompt système renvoyé à chaque requête n'est pas de la plomberie invisible, c'est une dépense répétée. Les deux pages de tarification montrent aussi des tarifs réduits pour certains tokens d'entrée mis en cache, ce qui veut dire que des préfixes de prompt réutilisés peuvent coûter moins cher, mais je ne compterais pas là-dessus pour sauver un design brouillon. Des prompts plus courts et des réponses plus petites restent des habitudes bien plus fiables.
+## Budgéter le parcours complet
 
-Alors, par où commencer ? Moi, je partirais d'un budget par utilisateur actif, pas d'un modèle favori. Si un utilisateur actif ne peut coûter que quelques centimes par jour, il faudra sans doute des prompts plus courts, moins de documents récupérés ou un modèle plus petit. Si une réponse fait gagner un vrai temps de travail ou protège un vrai revenu, vous pouvez vous permettre un modèle plus capable et une réponse plus longue.
+Si 5 % des 30 000 demandes nécessitent chacune une nouvelle tentative facturée au même tarif, ajoutez 1 500 appels : le premier scénario passe de 48 à 50,40 USD. Un autre modèle de secours peut avoir un tarif différent. Comptabilisez aussi l’indexation par embeddings, les outils facturés à part ou, en auto-hébergement, le temps de réservation des machines, même lorsqu’elles attendent du trafic.
 
-Une première estimation simple suffit largement. Prenez un prompt court, un prompt moyen et un pire cas franchement moche de votre application. Comptez les tokens d'entrée, estimez une longueur de réponse réaliste, appliquez les tarifs du fournisseur, puis multipliez par le trafic quotidien attendu. Ajoutez ensuite une marge de sécurité légèrement frustrante. Si le chiffre reste confortable après ça, vous êtes probablement dans la bonne zone.
+Estimez un cas court, un cas courant et un cas long. Présentez une fourchette et comparez-la ensuite aux compteurs réels. Vous saurez si l’écart vient du trafic, du nombre d’appels par ticket ou de la taille des requêtes, plutôt que de changer de modèle à l’aveugle.
 
-Ma mise en garde tient en une idée. Ne comparez pas les modèles avant d'avoir comparé la manière réelle dont la fonctionnalité est utilisée. Un modèle moins cher avec des prompts gonflés peut perdre face à un meilleur modèle utilisé avec discipline. Si votre estimation grossière dépasse déjà la valeur de l'action utilisateur, coupez d'abord le contexte ou la longueur de sortie.
+## À retenir
+
+- Appliquez séparément les tarifs d’entrée et de sortie, en gardant les bonnes unités.
+- Multipliez par les appels facturés, pas seulement par le nombre de tickets.
+- Séparez les coûts d’indexation, d’outils et d’hébergement du coût d’une génération.

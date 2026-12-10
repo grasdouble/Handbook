@@ -1,26 +1,25 @@
+A support assistant can invent an order number, cite a policy that does not exist, or state a likely explanation as a confirmed fact. A **hallucination** is commonly used for output that is false or unsupported but presented as an answer, as in OpenAI’s [hallucinations guide](https://cookbook.openai.com/articles/hallucinations). The word can sound mysterious; in practice, it is a predictable reliability failure. Fluent wording and confident tone are not evidence.
 
-You ask for a source, the model invents one, and you only notice when the article title leads nowhere. That is usually the moment beginners stop treating polished answers as proof. A **hallucination** is a response that looks confident but is false, unsupported, or made up, which is how OpenAI describes the problem in its [hallucinations guide](https://cookbook.openai.com/articles/hallucinations). If you remember one rule, make it this: smooth wording is a style signal, not a truth signal.
+## Plausible text is not verified knowledge
 
-## Why this happens
+A language model is trained to predict likely next **tokens**, small text units such as words or punctuation. The [GPT-3 paper](https://arxiv.org/abs/2005.14165) describes this objective. It does not install a fact-checker or guarantee that the model will know when information is missing. Given a ticket reporting that a customer mailed back a headset but saying nothing about the refund, the model can still state that the refund was issued. That claim may be wrong; even if it happens to be true, the ticket did not support it.
 
-A large language model is trained to predict likely next **tokens**, meaning small chunks of text such as words or punctuation. The [GPT-3 paper](https://arxiv.org/abs/2005.14165) is still a clear primary source for that training objective. Notice what that goal does not include: a built-in fact checker. The model learns patterns in language, not a habit of stopping to verify claims in the outside world.
+Vague prompts, missing context, specialized details, and changing facts all make unsupported completion more tempting. A model may also misread evidence it was given. This is why a request to “be accurate” or “think carefully” cannot replace verification.
 
-That is why I do not treat hallucinations as rare glitches. I treat them as a normal failure mode of a system designed to generate plausible text first. If your prompt is vague, your context is thin, or your question needs exact facts, the model may fill the gap with something statistically likely instead of something true.
+## Bring claims closer to evidence
 
-I keep the word “hallucination” because people recognize it, but I would not romanticize it. Most of the time it is just an ordinary mistake wearing a confident tone.
+Give the assistant an authoritative source when the answer depends on current account or policy data. Retrieval-augmented generation (RAG) retrieves relevant documents for the model to use; the [RAG paper](https://arxiv.org/abs/2005.11401) explains the approach. External tools can query a system of record, as described in Anthropic’s [tool-use documentation](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview). Neither retrieval nor a tool call guarantees correctness: the retrieved passage may be irrelevant, stale, or misread, and the tool may return incomplete data.
 
-## What actually reduces it
+Ask the system to distinguish facts from assumptions and to say when a source does not answer the question. Then verify important claims against the cited passage or system record; a citation is a pointer to check, not proof by itself. For the ticket above, “The customer says they mailed back the headset; the refund status is not stated” is evidence-aligned. If a separate returns lookup is available, check that record before reporting a refund.
 
-The boring fixes are the ones I trust. Give the model reliable context. Ask it to quote the passage it is using. When accuracy matters, connect it to systems that can look things up instead of guessing. Anthropic’s [tool use docs](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) show how a model can call external tools, and the [RAG paper](https://arxiv.org/abs/2005.11401) explains retrieval-augmented generation, a setup where the model answers from retrieved documents rather than memory alone.
+## Evaluate the whole workflow
 
-I would also test the workflow, not just admire a few good examples. OpenAI’s [evals guide](https://platform.openai.com/docs/guides/evals) makes the case for checking a system on representative tasks, and that matters because hallucinations often hide in the cases you forgot to test.
+Test representative cases with missing, conflicting, stale, and present-day facts. Score whether important claims are supported, whether the assistant abstains when evidence is absent, and whether it uses the appropriate source. The [OpenAI evals guide](https://platform.openai.com/docs/guides/evals) recommends evaluating representative tasks rather than relying on a few successful demonstrations. Track failures by cause: retrieval can fail even when generation is careful, while generation can invent details despite relevant context.
 
-What I would not do is treat prompt wording as the main cure. Better prompts help, but they do not turn a text generator into a reliable witness.
+For practice, pick one answer and mark every factual claim as supported, contradicted, or unresolved using its sources. Success means unresolved claims stay qualified or are checked elsewhere before anyone acts on them. If a mistake could affect access, money, safety, or a customer commitment, require verification rather than relying on the model’s assurance.
 
-## How I would react to a suspicious answer
+## Key takeaways
 
-I would not ask, “Is this hallucinated?” That question is too mushy to help. I would ask tighter questions instead: Which claims need checking? Which claims are backed by a quoted source? Which ones depend on current information? Which ones are the model paraphrasing from memory?
-
-Then I would drag the answer closer to evidence. Ask for cited passages. Ask for uncertainty to be stated plainly. Ask the model to separate facts, assumptions, and open questions. If the stakes are high, treat the first answer as a draft and verify it outside the model.
-
-If you want a next step, take one answer you were ready to trust and audit every factual claim line by line. My threshold is simple: if the cost of being wrong is high, unverified output is not acceptable.
+- A plausible answer can be false or unsupported; confidence does not establish truth.
+- Retrieval and tools add evidence, but their results still need to be checked.
+- Test missing and conflicting information, and require verification when the stakes are high.

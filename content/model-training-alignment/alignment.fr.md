@@ -1,28 +1,30 @@
 
-Le modèle a l'air brillant en démo, puis il cède quand il devrait résister, bloque quand il devrait aider, et part de travers sur les cas limites que personne n'a scorés. Ce n'est pas un problème de prompt à retoucher. C'est de la dette d'alignement, et elle coûte cher dès que de vrais utilisateurs testent le périmètre.
+Un assistant peut savoir répondre à une question de connexion tout en ignorant une source à jour, en affichant trop de certitude ou en laissant entendre qu’il a modifié un compte. L’objectif de cette leçon est de comprendre l’alignement comme le contrat de comportement visé, et non comme le nom d’un algorithme d’entraînement.
 
-## L'alignement est d'abord un problème de politique
+## L’alignement décrit le comportement attendu
 
-On parle souvent de l'alignement comme s'il existait un curseur unique appelé « sécurité ». Non. En pratique, l'alignement consiste à faire coller le comportement du modèle à des normes, contraintes et compromis explicites sur l'aide, le refus, l'honnêteté, la confidentialité et l'escalade. Le [Model Spec](https://platform.openai.com/docs/model-spec) dit la même chose en langage plus formel : le comportement vient d'une politique, pas d'une magie héritée du préentraînement.
+L’alignement consiste à façonner et évaluer le comportement du modèle selon des objectifs et contraintes explicites : utilité, honnêteté sur l’incertitude, confidentialité, refus approprié et escalade. Il dépasse toute étape particulière du post-entraînement. Le pré-entraînement développe des capacités linguistiques générales ; le fine-tuning supervisé apprend à partir de démonstrations ; les méthodes par préférences orientent le choix entre plusieurs réponses. À eux seuls, aucun ne définit ce que le produit doit faire. Le [Model Spec](https://platform.openai.com/docs/model-spec) est un exemple de spécification écrite du comportement, pas un substitut à la décision sur ce qui s’applique à votre contexte.
 
-C'est pour ça que les débats sur l'alignement sont souvent des débats sur l'objectif déguisés en débats techniques. Une requête limite mérite-t-elle une aide partielle, un refus ou une redirection ? Faut-il se montrer prudent sous incertitude ou répondre franchement ? Si ton équipe n'arrive pas à trancher ces questions de façon cohérente, entraîner davantage relève du théâtre.
+Pour un assistant de support interne, un contrat pratique pourrait être : utiliser l’article produit approuvé et citer sa date ; traiter un ticket synthétique en lecture seule ; signaler les informations manquantes ; et demander à une personne de confirmer les changements importants. Ce sont des exigences vérifiables, pas la promesse que l’entraînement rendra le modèle infaillible.
 
-## Trois approches qui comptent vraiment
+## Distinguer manque de connaissances et écart de comportement
 
-La manœuvre industrielle classique, c'est le RLHF façon [InstructGPT](https://arxiv.org/abs/2203.02155) : collecter des démonstrations et des comparaisons classées, puis optimiser vers le comportement préféré. Ça reste utile parce que les préférences par paires capturent mieux un jugement produit brouillon que des labels statiques.
+Supposons que l’article daté indique que le SSO est disponible avec Enterprise, tandis que le ticket en lecture seule mentionne Pro. Si l’assistant ne comprend pas l’article même lorsqu’il est fourni, le problème peut concerner ses capacités ou son exposition au langage. S’il comprend l’article mais invente une admissibilité, omet l’incertitude ou prétend changer l’offre, le problème concerne l’ancrage dans les sources ou le comportement. Ajouter des exemples d’alignement ne rendra pas actuelle une connaissance produit manquante ; récupérer une source datée approuvée peut mieux répondre au besoin.
 
-Une deuxième voie, c'est [Constitutional AI](https://arxiv.org/abs/2212.08073) : écrire des principes, faire critiquer et réviser les sorties par le modèle contre ces principes, puis apprendre à partir de ces révisions ou de ces préférences. J'opterais pour ça seulement quand les principes résistent à un audit ligne par ligne. Une constitution floue, c'est juste une politique floue avec un meilleur packaging.
+Décrivez la réponse attendue avant de choisir une méthode. Dans cet exemple, elle doit attribuer l’information à l’article et à sa date, expliquer uniquement ce que le ticket permet d’affirmer et laisser toute modification d’offre à la confirmation humaine. Si les évaluateurs ne s’accordent pas sur la bonne réponse, tranchez la politique au lieu de transformer leur désaccord en labels d’entraînement.
 
-Une troisième voie, c'est [DPO](https://arxiv.org/abs/2305.18290) et les méthodes proches de préférence directe. C'est souvent mon choix par défaut pour du réglage de préférences hors ligne, parce que ça réduit la lourdeur opérationnelle par rapport à une pipeline RLHF complète. Ça ne sauve pas des données de préférence médiocres, et ça ne règle certainement pas des désaccords de politique non résolus.
+## Évaluer le contrat sur des cas réservés
 
-## Ce qui compte en production
+Créez des tickets d’évaluation synthétiques qui n’ont servi ni à l’entraînement ni à concevoir le prompt. Variez la date de l’article, omettez des informations pertinentes sur le compte et incluez des questions inoffensives ainsi que des demandes qui exigent une validation. Vérifiez l’exactitude des sources, l’expression mesurée de l’incertitude, la confidentialité et la limite d’approbation ; vérifiez aussi que l’aide ordinaire à la connexion reste utile. Un score global unique peut masquer une défaillance grave dans l’une de ces dimensions : examinez donc les catégories d’échec séparément.
 
-Les tolérances au risque ne sont pas portables. Un assistant de code, un assistant de triage médical et un chatbot grand public ne devraient pas partager la même politique de refus juste parce qu'ils reposent tous sur un LLM. Le [NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework) aide bien ici, parce qu'il force la question ennuyeuse mais nécessaire : nuisible pour qui, dans quel contexte, et avec quel impact ?
+Le [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework) aide à structurer les questions de contexte, d’impact et de risque. Il ne choisit pas à votre place le niveau de risque acceptable du produit. Des méthodes comme [InstructGPT](https://arxiv.org/abs/2203.02155), [Constitutional AI](https://arxiv.org/abs/2212.08073) et [DPO](https://arxiv.org/abs/2305.18290) illustrent différentes façons d’entraîner un comportement visé, mais reposent sur une cible claire et une évaluation attentive.
 
-Il faut aussi séparer les échecs de capacité des échecs d'alignement. Si le modèle n'a pas les connaissances ou les outils pour bien répondre, aucun réglage de refus plus poli ne corrigera ça. S'il a compris la requête et choisit quand même la mauvaise politique, là c'est de l'alignement. Les équipes mélangent ces deux seaux en permanence et perdent des mois à tuner la mauvaise couche.
+## Choisir la méthode après la politique
 
-Mon avis est simple : commence par écrire la politique et l'évaluation avant de toucher à l'optimiseur. Si tu ne peux pas décrire le comportement attendu sur les cas limites sales et le scorer de façon cohérente, tu n'as pas encore de stratégie d'alignement.
+Commencez par un contrat de comportement explicite et vérifiable, ainsi qu’un jeu d’évaluation réservé. Utilisez la récupération de documents pour les faits changeants, les démonstrations pour un motif de réponse stable et les comparaisons de préférences lorsque les évaluateurs doivent choisir entre des réponses plausibles. L’entraînement peut améliorer un comportement mesuré, mais ne tranche pas un débat de politique et ne garantit pas les résultats sur tous les cas inédits. Gardez le ticket en lecture seule et confiez les décisions importantes à une personne.
 
-## Règle de décision
+## À retenir
 
-Utilise la méthode la plus légère capable de faire respecter de manière fiable le contrat de comportement dont tu as réellement besoin. Arrête-toi aux prompts et aux contraintes produit si l'enjeu reste faible et les modes d'échec observables. Passe au réglage par préférences quand le comportement doit tenir sous pression. Si l'équipe se dispute encore sur ce que veut dire « bon », gèle l'entraînement et tranche la politique d'abord.
+- L’alignement est l’objectif de comportement ; pré-entraînement, SFT et méthodes par préférences sont des outils distincts.
+- Distinguez les connaissances manquantes du non-respect d’une règle connue.
+- Définissez la politique et les tests réservés avant le réglage ; gardez les décisions importantes sous validation humaine.

@@ -1,48 +1,25 @@
+Quand un assistant de support traite des milliers de tickets, vérifier chaque réponse manuellement n’est pas réaliste. L’automatisation peut rejouer des cas et repérer vite les régressions, mais seulement si chaque contrôle mesure une exigence définie. Un score vert n’est pas un verdict neutre : les données, la grille et le modèle juge le façonnent.
 
-La barrière de release est verte, le diff est petit, et les tickets support montent quand même après le déploiement. Dans la vraie vie, cela veut souvent dire que la suite d'eval a mesuré quelque chose de facile au lieu de mesurer ce qui comptait. L'évaluation automatisée ne vaut vraiment son loyer que quand le volume grimpe et que le dispositif reste honnête sur ses biais, sa dérive et son coût. Si tout cela vous paraît encore péniblement glissant, c'est normal. Les modèles juges sont utiles, mais ils font partie du système, ce ne sont pas des arbitres neutres.
+## Choisir le bon contrôle pour chaque exigence
 
-Quand je dois expliquer le pipeline à une équipe, je dessine d'abord le flux avant de débattre des métriques:
+Commencez par un jeu figé d’entrées représentatives et de résultats attendus. Lancez d’abord des contrôles déterministes pour les propriétés dont le résultat est observable : la sortie se parse-t-elle en JSON au format requis, contient-elle l’identifiant du ticket, évite-t-elle un outil indisponible et conserve-t-elle un champ obligatoire ? Ces contrôles sont rapides et reproductibles. Ils ne peuvent pas décider si un résumé est bien formulé ou utile.
 
-```mermaid
-flowchart TD
-  A[Générer les sorties sur le jeu d'eval] --> B[Lancer les contrôles déterministes]
-  B --> C[Juger avec une rubrique]
-  C --> D[Pairwise A-B puis B-A, réduire le biais de position]
-  D --> E[Rejouer des cas figés et frais]
-  E --> F{Barrière de release}
-  F -->|Passe| G[Livrer]
-  F -->|Échoue| H[Corriger prompt, modèle ou données]
-```
+Pour la qualité en texte libre, utilisez une grille écrite et un modèle juge uniquement pour les dimensions qu’il peut évaluer de façon cohérente. [G-Eval](https://arxiv.org/abs/2303.16634) décrit l’évaluation guidée par une grille ; [OpenAI Evals](https://developers.openai.com/api/docs/guides/evals) et les [graders](https://platform.openai.com/docs/guides/graders) distinguent la configuration des tests et les types de correcteurs, notamment les contrôles exacts, la similarité, le score par modèle et l’exécution de code. Le prompt du juge doit préciser quelles preuves utiliser, définir l’échec et demander une justification courte liée à la sortie, pas une note générique.
 
-Chaque nœud répond à un mode d'échec différent, donc la pile la plus sûre est volontairement stratifiée.
+## Chercher les biais du juge, pas seulement son accord
 
-## Les anciennes métriques cassent d'abord
+Un juge LLM peut récompenser une réponse plus longue, favoriser une position ou préférer les sorties qui ressemblent à son propre style. [MT-Bench](https://arxiv.org/abs/2306.05685) a documenté des biais de position, de verbosité et d’auto-préférence. Pour comparer deux résumés, comparez A à B, puis inversez l’ordre ; si la préférence change avec la position, le signal n’est pas stable. Confrontez les décisions du juge à des exemples dont le résultat est connu, puis examinez les faux succès comme les faux échecs. L’accord avec un juge ne constitue pas une vérité de référence.
 
-Avant d'ajouter un juge, il faut reconnaître ce qui a déjà échoué. [G-Eval](https://arxiv.org/abs/2303.16634) commence par rappeler à quel point BLEU et ROUGE suivent mal le jugement humain sur de la génération ouverte, et c'est précisément pour cela que je ne mettrais pas un score lexical unique dans une release gate d'assistant moderne. Le point de départ le plus sûr reste un dataset rejouable avec des contrôles déterministes. [OpenAI Evals](https://developers.openai.com/api/docs/guides/evals) formalise aujourd'hui cela avec `data_source_config` et `testing_criteria`, et [OpenAI graders](https://platform.openai.com/docs/guides/graders) sépare les contrôles durs entre vérifications de chaînes, similarité textuelle, score-model graders et exécution Python. Mon réflexe par défaut est volontairement un peu ennuyeux: schéma, chaînes exactes et validation des appels d'outils d'abord, puis jugement subjectif seulement pour ce que les règles ne voient pas.
+Pour un assistant de support qui utilise la recherche documentaire, séparez la qualité de récupération et celle de la réponse. [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) propose des mesures comme la précision et le rappel du contexte, ainsi que la pertinence et la fidélité de la réponse. Si la politique de retour n’a jamais été récupérée, améliorer la formulation ne corrigera pas l’échec de recherche. Un score fusionné masque le composant à réparer.
 
-## Les modèles juges ont besoin d'une rubrique, pas d'intuition
+## Protéger les mises en production par comparaison et audit
 
-Les contrôles durs stoppent les échecs bon marché, mais ils ne savent pas dire si une réponse était vraiment utile. C'est là qu'une bonne rubrique gagne sa place. G-Eval reste le rappel le plus net que le chain-of-thought combiné à des critères de form-filling bat l'intuition brute du juge. Puis arrive la partie pénible: [MT-Bench](https://arxiv.org/abs/2306.05685) a montré des biais de position, de verbosité et d'auto-préférence chez les juges LLM, même quand l'accord avec des humains restait correct. Donc je préfère presque toujours un pairwise A-B puis B-A avec une raison écrite à une jolie échelle de 1 à 5. Le pairwise coûte plus cher, oui, mais la fausse précision coûte plus cher encore en production.
+Comparez chaque changement à une référence clairement nommée et examinez les régressions cas par cas. La [comparaison d’expériences Braintrust](https://www.braintrust.dev/docs/evaluate/compare-experiments) illustre ce bon principe. Gardez aussi un échantillon récent en plus des cas figés : les cas répétés assurent la reproductibilité, tandis que les nouveaux peuvent révéler une dérive ou un surapprentissage du jeu d’évaluation. Si le juge, le modèle, la grille ou l’index de recherche change, recalibrez le dispositif ; les scores de configurations différentes ne sont pas forcément comparables.
 
-## Le RAG est l'endroit où un score unique cache le bug
+Enfin, soumettez une petite sélection délibérée — succès, échecs, cas serrés et situations à fort impact — à une revue humaine. Le [guide de revue humaine de Braintrust](https://www.braintrust.dev/docs/annotate/human-review) explique comment ce retour aide à valider les scoreurs et à repérer les cas manqués. Suivez les désaccords, la latence et le coût du juge en plus des résultats de tâche. Si une métrique ne s’explique pas ou contredit régulièrement les exemples audités, ne la laissez pas seule protéger la mise en production.
 
-Dès qu'un juge existe, les équipes sont tentées d'écraser tout cela dans un seul chiffre. C'est là que le débogage devient cher. [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) garde séparées la qualité de retrieval et la qualité de réponse avec des métriques comme context precision, context recall, response relevancy et faithfulness. Je garderais les métriques de retrieval et les métriques de réponse côte à côte dans la même revue, parce qu'une réponse fluide avec de mauvaises preuves et une réponse maladroite avec de bonnes preuves ne se corrigent pas de la même façon.
+## À retenir
 
-## Les release gates ont besoin d'une baseline et d'une voie d'audit
-
-Même une bonne suite se dégrade. Les prompts bougent, les modèles juges changent, les datasets vieillissent, et l'équipe apprend discrètement à plaire à la métrique. [Braintrust compare](https://www.braintrust.dev/docs/evaluate/compare-experiments) est utile ici parce qu'il traite les expériences comme des comparaisons contre une baseline et met les régressions en évidence cas par cas, et c'est exactement le pattern que je recopierais dans n'importe quelle stack. Puis il faut garder une seconde voie pour les humains. [Braintrust review](https://www.braintrust.dev/docs/annotate/human-review) dit explicitement que le feedback humain sert à construire le ground truth, valider les scorers automatisés et faire remonter les cas limites ratés par le scoreur. Ma règle de prod est simple: laisser l'automatisation tout scorer, laisser des humains recontrôler un échantillon de victoires, d'échecs et de cas serrés, puis suivre la latence et le coût des juges comme des métriques de release à part entière.
-
-Quand je dois défendre le dispositif sur un seul écran, j'utilise un tableau comme celui-ci:
-
-| Couche                            | Ce à quoi je lui fais confiance                                          | Pourquoi je la garde                                     | Là où elle casse                                   |
-| --------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------- |
-| Contrôles déterministes           | Exigences dures comme le schéma, les chaînes exactes et l'usage d'outils | Peu coûteux, rejouables et faciles à brancher dans la CI | Aveugles à l'utilité et à la nuance                |
-| Juge à rubrique                   | Qualité subjective avec critères explicites                              | Auditable si la rubrique est claire                      | Une rubrique floue donne une fausse rigueur        |
-| Juge pairwise                     | Choisir entre deux sorties candidates                                    | Moins de fausse précision qu'un score scalaire           | Plus d'appels au juge et plus de coût              |
-| Métriques RAG séparées            | Séparer les bugs de retrieval des bugs de réponse                        | Indique quel sous-système a bougé                        | Plus de tableaux de bord à maintenir               |
-| Suite de régression avec baseline | Voir ce qui a empiré avant release                                       | Rend les régressions visibles cas par cas                | Des datasets trop vieux l'affaiblissent en silence |
-| Voie d'audit humain               | Calibrer le juge et repérer ses angles morts                             | Garde l'automatisation honnête                           | Lente et coûteuse si elle déborde                  |
-
-## Règle de décision
-
-Ne mettez sur le chemin du SLA que des métriques rejouables et clairement explicables. Si des humains continuent de contredire le juge sur votre tranche d'audit, ou si un score ne permet pas de dire quel mode d'échec a bougé, cette métrique n'est pas prête à protéger une release.
+- Automatisez les exigences claires et répétables ; limitez les juges à des questions de qualité précises.
+- Testez les biais de position, de verbosité et d’auto-préférence au lieu de supposer le juge neutre.
+- Comparez à une référence, séparez les modes d’échec et auditez les cas que le score peut manquer.

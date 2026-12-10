@@ -1,62 +1,39 @@
 
-Vous avez demandé une réponse courte, et vous avez reçu un pavé. Puis vous avez demandé quelque chose de concis, et la réponse suivante est devenue encore plus étrange. Quand ça arrive, le modèle ne fait pas du théâtre, il devine.
+Quand un prompt rate sa cible, ajouter des mots n'est pas toujours la solution. Cherchez d'abord ce que le modèle a dû deviner. Les guides [OpenAI](https://platform.openai.com/docs/guides/prompt-engineering), [Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies) et [Azure](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/prompt-engineering) recommandent tous de préciser la tâche et le contexte utile.
 
-Ce qui rassure, c'est que la documentation officielle répète presque toujours la même chose. Le [guide OpenAI](https://platform.openai.com/docs/guides/prompt-engineering), le [guide Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies) et le [guide Azure](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/prompt-engineering) recommandent tous la même habitude : donner au modèle une tâche claire, le contexte qu'il ne peut pas deviner, et des limites qu'il peut réellement suivre.
+Utilisez comme diagnostic le classificateur de tickets des leçons précédentes. Le résultat attendu est un label : `Bug`, `Facturation`, `Question` ou `Satisfaction`.
 
-Imaginez le modèle comme un nouveau collègue qui lit un post-it. Il peut beaucoup aider, mais il ne lit pas dans votre tête.
+## Corrigez la décision manquante
 
-Voici le tableau mental que j'utilise quand un prompt continue à produire du flou au lieu d'un résultat exploitable.
+- **Tâche vague :** « Regarde ce ticket. » Remplacez-la par une action : « Classe ce ticket. »
+- **Catégories floues :** Le modèle ne peut pas connaître le sens que votre équipe donne à « urgent » ou « problème ». Définissez brièvement chaque label permis.
+- **Contexte absent :** Incluez le texte du ticket et toute règle utile à son interprétation. Ne vous attendez pas à ce que le modèle connaisse vos règles internes.
+- **Sortie inutilisable :** Si votre processus attend un seul label, écrivez « Réponds avec un seul label ». Si vous voulez aussi une justification, demandez deux champs précis.
+- **Plusieurs tâches à la fois :** « Classe, résume, présente des excuses et rédige une réponse » regroupe des tâches distinctes. Commencez par le classement ; demandez l'étape suivante séparément, si nécessaire.
 
-| Erreur                                             | Pourquoi ça rate                                                                                             | Meilleure approche                                                                                                               |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Trop vague                                         | Le modèle doit deviner ce que « mieux » veut dire, donc il se fabrique sa propre cible.                      | Donnez un verbe d'action et un objectif : `Réécris cet email pour qu'il paraisse plus chaleureux auprès d'un prospect hésitant.` |
-| Contexte absent                                    | La réponse dérive parce que le public, l'enjeu ou les contraintes ne sont jamais écrits noir sur blanc.      | Ajoutez le vrai décor : audience, échéance, ton attendu, produit, critères de décision.                                          |
-| Trop de demandes à la fois                         | Des objectifs qui se battent entre eux donnent une sortie moitié résumé, moitié réécriture, moitié bouillie. | Découpez en étapes ou hiérarchisez : d'abord l'analyse, ensuite la réécriture.                                                   |
-| Aucun format de sortie                             | Même une bonne réponse devient pénible si elle arrive dans la mauvaise forme.                                | Demandez dès le départ des puces, un tableau, du JSON, ou `exactement 3 suggestions`.                                            |
-| Pas d'exemple                                      | Une consigne abstraite laisse beaucoup trop de place à l'interprétation.                                     | Montrez un exemple court du ton, de la structure ou du format de label attendu.                                                  |
-| Rôle non défini                                    | Le modèle retombe sur une posture d'assistant générique, souvent trop large pour être utile.                 | Donnez un rôle utile : `Agis comme un assistant de triage support pour une équipe SaaS.`                                         |
-| Prendre la première réponse pour la version finale | Le premier jet est souvent orienté dans la bonne direction, mais encore bancal.                              | Itérez une ou deux fois, puis réécrivez le prompt au lieu de le rafistoler sans fin.                                             |
-
-### Erreur 1 : demander une ambiance au lieu d'une tâche
-
-« Améliore ça » semble clair dans votre tête, mais cela laisse le modèle inventer l'objectif. Améliorer pour qui ? Selon quel critère ?
-
-Le réflexe le plus sûr consiste à transformer la demande en verbe plus cible. « Réécris ce message pour qu'il soit plus apaisant pour un client mécontent. » « Résume cet article pour un responsable non technique. » « Classe ces tickets de support par urgence. » Je choisirais cette version presque à chaque fois.
-
-### Erreur 2 : garder le contexte utile dans votre tête
-
-Quand on débute, on connaît souvent le détail manquant sans penser à l'écrire. Le public, l'échéance, le ton et les limites du résultat restent dans votre tête, donc la réponse dérive.
-
-Si la tâche dépend d'un point de vue précis, nommez-le. Un rôle, c'est simplement le métier ou la posture que vous voulez faire jouer au modèle, par exemple recruteur, professeur ou agent de support. Le [guide Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) insiste lui aussi sur des instructions explicites et des exemples pour cette raison.
-
-### Erreur 3 : demander trop de métiers d'un coup
-
-Un prompt qui dit « explique, résume, critique, réécris et rends ça drôle » ressemble un peu à une demande faite à une seule personne pour être éditeur, humoriste et juriste dans la même minute. Le modèle peut essayer, mais le résultat finit souvent en bouillie.
-
-Voici le genre de réécriture qui évite souvent trois messages de suivi pénibles.
+Voici une version courte avec un résultat vérifiable :
 
 ```text
-Prompt faible :
-Analyse cette page et améliore-la.
+Classe ce ticket de support comme Bug, Facturation, Question ou Satisfaction.
+Bug = une fonction du produit ne marche pas ; Facturation = un problème de
+paiement ; Question = une demande d'information ; Satisfaction = un avis
+positif sans problème ni demande signalés.
+Si le ticket signale une panne du produit, choisis Bug même s'il contient un compliment.
+Réponds avec un seul label. N'invente aucun fait.
 
-Meilleur prompt :
-Analyse ce texte de page pour la clarté et la confiance.
-Public : personnes qui achètent un logiciel pour la première fois.
-Donne exactement 3 problèmes.
-Puis réécris le titre et le sous-titre.
-Ne change pas la promesse du produit.
+Ticket : « Le tableau de bord est clair, mais l'export des factures affiche une erreur. »
 ```
 
-Cela fonctionne parce que la tâche est étroite, le public est nommé, et la sortie a une limite.
+Le label attendu est `Bug`. Si la réponse est un paragraphe, la contrainte de sortie manque peut-être ou n'est pas respectée. Si le modèle choisit `Satisfaction`, la règle de priorité doit être plus claire. C'est un indice plus utile que de lui demander simplement de « réessayer ».
 
-### Erreur 4 : oublier de nommer la forme de la réponse
+## Évitez les retouches sans fin
 
-Même une réponse utile devient pénible quand elle arrive dans le mauvais format. Si vous voulez des puces, demandez des puces. Si vous voulez du JSON, c'est-à-dire un format texte que d'autres outils lisent facilement, demandez du JSON. Si vous voulez exactement trois suggestions, dites exactement trois.
+Les instructions et les exemples n'ont pas le même rôle. Les instructions indiquent la tâche et les règles de décision. Un exemple résolu associe une entrée fictive à la sortie attendue ; il peut montrer un format ou un cas limite. Ajouter des exemples ne réparera pas forcément une règle contradictoire : corrigez d'abord la règle. Si les instructions sont claires mais que le modèle rate toujours le même motif, un exemple représentatif peut aider. Gardez les exemples cohérents ; ils ne garantissent pas que la prochaine réponse sera juste.
 
-C'est aussi l'idée derrière [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs) : quand votre application a besoin d'un schéma prévisible, c'est-à-dire d'une structure fixe avec des champs nommés, mieux vaut demander ce schéma que croiser les doigts pour que le modèle devine la bonne forme.
+Après une ou deux révisions, testez le prompt sur un autre ticket dont vous connaissez la réponse. Si le résultat reste incorrect, réexaminez les catégories, les informations fournies, le modèle ou l'outil. Le [guide de prompting d'Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) conseille de définir des critères de réussite et d'évaluer, plutôt que d'ajuster à l'aveugle.
 
-### Erreur 5 : traiter la première réponse comme la dernière
+## À retenir
 
-Le prompting est itératif, ce qui veut simplement dire qu'on regarde un premier brouillon, qu'on repère ce qui cloche, puis qu'on resserre l'instruction. C'est normal, pas le signe que vous êtes mauvais dans cet exercice.
-
-Ma position est simple : faites une ou deux réécritures propres, puis arrêtez de rafistoler. Si le modèle rate encore la cible après la deuxième réécriture, remettez le prompt à zéro au lieu d'empiler les retouches.
+- Cherchez ce que le modèle a dû deviner : tâche, contexte, règle ou sortie.
+- Séparez les instructions des données à traiter et des exemples résolus.
+- Faites une petite révision, puis vérifiez-la sur un nouveau cas dont vous connaissez la réponse.

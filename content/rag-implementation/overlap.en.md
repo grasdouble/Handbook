@@ -1,48 +1,18 @@
+A sentence in a sign-in guide says a recovery code expires only after a condition stated at the start of the next passage. If a boundary separates those facts, the assistant may retrieve an incomplete instruction. In this lesson, you will use overlap only to address a demonstrated boundary loss, not as a universal setting.
 
-You ship RAG, ask a question you know is answered in the source, and retrieval still misses it because one sentence was split across two chunks. That is when overlap earns its keep. I use it to protect meaning at chunk edges, not to make the pipeline look clever.
+## Decide whether a boundary needs overlap
 
-I start with a small overlap because zero is the fastest way to lose boundary context, while a huge overlap fills the index with near-duplicates. Both [LangChain splitters](https://python.langchain.com/docs/concepts/text_splitters/) and [LlamaIndex node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) expose overlap as a first-class setting for that reason. I keep the [OpenAI embeddings](https://platform.openai.com/docs/guides/embeddings) guide in mind while tuning: repeated tokens are still input tokens, so they raise embedding cost and storage volume before you even look at retrieval quality.
+Overlap repeats a portion of neighboring chunks. It can preserve a phrase, definition, or condition that crosses a mechanical split, but it does not repair bad extraction, missing source text, or a boundary placed in the middle of a table. First try a structure-aware boundary: keep a complete answer, speaker turn, or short section together. Strong natural boundaries can need no overlap at all. If a long passage must be split, choose the repeated span in the same unit used for chunk size, such as tokens, and keep enough to recover the boundary-dependent meaning. Do not copy a fixed percentage from another corpus; appropriate overlap depends on the source structure and questions.
 
-My default is 10 to 15 percent of chunk size. That is enough for docs where one idea spills into the next paragraph, but still small enough that search results do not come back as clones. I go lower when the document already has strong structure, such as headings, API sections, or clear speaker turns. I go higher only for messy OCR or transcripts where boundaries are unreliable. If you need a huge overlap on clean content, I would fix the splitter before I touch the percentage again.
+There is a direct cost. Repeated text is embedded and stored again, so more overlap can raise processing cost and create several near-identical search hits. The [LangChain splitter concepts](https://python.langchain.com/docs/concepts/text_splitters/) and [LlamaIndex node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) expose overlap as a choice; the [OpenAI embeddings guide](https://platform.openai.com/docs/guides/embeddings) explains why repeated input tokens are not free. Preserve source IDs and offsets so a later stage can recognize neighboring passages. Do not deduplicate solely because two chunks share a few words: they may contain distinct steps or evidence.
 
-If you want the practical version, this is how the percentages usually behave in production:
+## Check recall and repeated context
 
-| Overlap % | Tokens Overlap                     | Continuity               | Duplication Risk | Recommended For                                                      |
-| --------- | ---------------------------------- | ------------------------ | ---------------- | -------------------------------------------------------------------- |
-| 0%        | 0                                  | Weak at chunk boundaries | None             | Cleanly structured docs with obvious section breaks                  |
-| 5–10%     | ~50–100 tokens per 1k-token chunk  | Usually enough           | Low              | Well-structured docs, API references, meeting notes with clear turns |
-| 10–15%    | ~100–150 tokens per 1k-token chunk | Strong default           | Moderate         | Most prose documents, support content, internal docs                 |
-| 20%+      | 200+ tokens per 1k-token chunk     | Very high                | High             | Messy OCR, transcripts, or sources with unreliable boundaries        |
+Use a synthetic, read-only sign-in ticket whose answer genuinely crosses a proposed split. Record whether the expected source evidence appears in the candidate set before and after the overlap change. Also inspect whether the top results now repeat the same sentence, whether two separate facts remain represented, and how much extra text enters the prompt. The checkable outcome is a boundary-dependent answer that is retrievable without letting copies crowd out other relevant evidence. If recall does not improve, remove the overlap and revisit the boundary or extraction instead.
 
-That leads to the trap most guides skip: deduplication after retrieval. Overlap can lift recall, but it also increases the odds that your top results are four versions of the same passage. I would rather dedupe overlapping hits before prompt assembly than crank `topK` and pay for repeated context.
+After retrieval, collapse only hits that refer to the same source span or are demonstrably duplicates, while retaining distinct neighboring passages when both add evidence. If your store exposes offsets, compare those; otherwise compare normalized content carefully and keep citation identity intact. Deduplication is not permission to discard the only passage that contains a condition. A human should be able to follow the citation back to the dated product guide before confirming a consequential account change. Keep overlap, chunk size, retrieval candidate count, and reranking as separate controls: tuning one at a time makes the result explainable.
 
-Here is the helper I reach for when overlap starts producing clones.
-
-```ts
-type RetrievedChunk = {
-  id: string;
-  sourceId: string; // original document identifier
-  start: number; // inclusive character or token offset
-  end: number; // exclusive character or token offset
-};
-
-export function dedupeOverlappingChunks(
-  chunks: RetrievedChunk[],
-  maxOverlapRatio = 0.6 // drop later chunks that overlap more than 60%
-) {
-  return chunks.filter((chunk, index, all) => {
-    return !all.slice(0, index).some((prev) => {
-      if (prev.sourceId !== chunk.sourceId) return false;
-
-      const sharedSpan = Math.max(0, Math.min(prev.end, chunk.end) - Math.max(prev.start, chunk.start));
-      const smallerSpan = Math.min(prev.end - prev.start, chunk.end - chunk.start);
-
-      return smallerSpan > 0 && sharedSpan / smallerSpan > maxOverlapRatio;
-    });
-  });
-}
-```
-
-I run that after retrieval and before prompt assembly, so overlap still protects recall without bloating the final context window. If your vector store already returns passage offsets, this is cheap to add. If it does not, hash the normalized text instead and drop near-identical neighbors there.
-
-My rule: start at 10 percent, use zero only when documents have strong natural boundaries, and get suspicious above 20 percent. If retrieval needs more than that to work, the real problem is usually chunking quality, not overlap.
+## Key takeaways
+- Use overlap when evaluation shows a meaningful fact is lost at a boundary.
+- Strong structural boundaries may need no overlap; avoid fixed percentages as defaults.
+- Measure recovered evidence and duplicated context, then remove needless copies.

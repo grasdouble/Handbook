@@ -37,29 +37,31 @@ const shellLabels = {
   fr: {
     skip: 'Aller au contenu',
     navigation: 'Navigation principale',
-    library: 'Catalogues',
-    guides: 'Guides',
+    library: 'Parcours',
+    lessons: 'Leçons',
     languages: 'Langue',
   },
   en: {
     skip: 'Skip to content',
     navigation: 'Main navigation',
-    library: 'Catalogs',
-    guides: 'Guides',
+    library: 'Learning paths',
+    lessons: 'Lessons',
     languages: 'Language',
   },
 };
 
 function Document({ children }: { children: ReactNode }) {
-  const [, first, second, third] = useLocation({
-    select: ({ pathname }) => pathname.split('/'),
-  });
-  const language = first === 'en' ? 'en' : 'fr';
+  const pathname = useLocation({ select: ({ pathname }) => pathname });
+  const segments = pathname.split('/').slice(1);
+  const language = segments[0] === 'en' ? 'en' : 'fr';
   const lang = languageSegment(language);
-  const catalogId = lang ? second : first;
-  const guideId = lang ? third : second;
+  const [section, second, third, fourth] = lang ? segments.slice(1) : segments;
+  const pathId = section === 'learn' && fourth ? second : undefined;
+  const catalogId = pathId ? third : section;
+  const guideId = pathId ? fourth : second;
   const labels = shellLabels[language];
   const isGuide = Boolean(catalogId && guideId);
+  const translation = { activeLanguage: language, pathId, catalogId, guideId } as const;
   return (
     <html lang={language} data-theme="handbook" data-mode="dark">
       <head>
@@ -86,7 +88,7 @@ function Document({ children }: { children: ReactNode }) {
                 search={emptyFilters}
                 data-section-active={isGuide || undefined}
               >
-                {labels.guides}
+                {labels.lessons}
               </Link>
             </nav>
             <nav className="site-language" aria-label={labels.languages}>
@@ -96,18 +98,10 @@ function Document({ children }: { children: ReactNode }) {
                     {language.toUpperCase()}
                     <HandbookIcon name="down" />
                   </summary>
-                  <TranslationLink
-                    activeLanguage={language}
-                    catalogId={catalogId}
-                    guideId={guideId}
-                  />
+                  <TranslationLink {...translation} />
                 </details>
               ) : (
-                <TranslationLink
-                  activeLanguage={language}
-                  catalogId={catalogId}
-                  guideId={guideId}
-                />
+                <TranslationLink {...translation} />
               )}
             </nav>
           </div>
@@ -123,10 +117,12 @@ function Document({ children }: { children: ReactNode }) {
 
 function TranslationLink({
   activeLanguage,
+  pathId,
   catalogId,
   guideId,
 }: {
   activeLanguage: Language;
+  pathId?: string;
   catalogId?: string;
   guideId?: string;
 }) {
@@ -143,6 +139,15 @@ function TranslationLink({
     ),
   };
   if (catalogId && guideId) {
+    if (pathId) {
+      return (
+        <Link
+          {...props}
+          to="/{-$lang}/learn/$pathId/$catalogId/$guideId/"
+          params={{ lang, pathId, catalogId, guideId }}
+        />
+      );
+    }
     return (
       <Link {...props} to="/{-$lang}/$catalogId/$guideId/" params={{ lang, catalogId, guideId }} />
     );

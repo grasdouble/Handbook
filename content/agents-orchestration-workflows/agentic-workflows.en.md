@@ -1,67 +1,35 @@
 
-If your workflow misses its SLA every time the model gets weird, you do not have a workflow. You have a demo that learned to smile.
+An agentic workflow is useful when observations during a run determine which permitted step comes next. This lesson keeps that flexibility inside a controlled support-document lookup, rather than turning a familiar task into an open-ended agent loop.
 
-Pure agent loops are nice right until someone asks for predictability. Fully deterministic pipelines are nice right until the input stops looking like the test set. My production pick is the boring hybrid: deterministic edges, agentic nodes. [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) earns its keep because it is built for orchestration, persistence, and human-in-the-loop, not just for another chat loop. Let the graph own sequence, branching, and saved state. Let the model handle the few steps that actually need judgment.
+## Make only the uncertain step dynamic
 
-That split is where operations stop being hand-wavy. I want SLAs, approval gates, and failure paths in code, not buried in prompt poetry. The [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) makes the same bet with a managed agent loop, tool execution, guardrails, and resumable runs. [Semantic Kernel Process Framework](https://learn.microsoft.com/en-us/semantic-kernel/frameworks/process/process-framework) pushes the Microsoft version of the argument: event-driven steps, repeatable control, and auditability around AI-enabled processes.
-
-This is the control flow I expect before anyone tells me the workflow is “resilient”:
+Begin with a synthetic sign-in ticket and dated product documents. The application can fix the outer path—accept the ticket, give the agent a read-only search tool, inspect its result, then return a draft to staff—while the agent chooses which allowed document query to try. If a known sequence is enough, use a deterministic workflow instead. [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) is one example of a framework for stateful orchestration; the framework does not itself make an unsafe policy safe.
 
 ```mermaid
-graph TD
-    A[Run workflow step] --> B{Result valid and within SLA?}
-    B -->|Timeout| C[Retry under explicit policy]
-    C --> D{Retry succeeded?}
-    D -->|No| E[Escalate to error branch or human]
-    D -->|Yes| F[Checkpoint or continue]
-    B -->|Schema or policy failure| E
-    B -->|Yes| F
-    F --> G{Need checkpoint?}
-    G -->|Yes| H[Persist state and resume]
-    G -->|No| I[Continue to next node]
-    H --> I
-    I --> J{Approval gate required?}
-    J -->|Yes| K[Pause for approval]
-    J -->|No| L[Produce output]
-    K --> M{Approved?}
-    M -->|No| N[Stop or reject action]
-    M -->|Yes| L
+flowchart TD
+  A["Provide synthetic ticket"] --> B["Agent searches dated docs"]
+  B --> C{"Evidence sufficient?"}
+  C -->|No and within limit| B
+  C -->|No or limit reached| D["Return for staff review"]
+  C -->|Yes| E["Draft cited reply"]
+  E --> F["Staff reviews draft"]
 ```
+The loop is bounded by an application limit, the search is read-only, and a person reviews the draft.
 
-This is the kind of node wrapper I want before an LLM touches the graph:
+## Bound tools, turns, and authority
 
-```python
-import time
-from functools import wraps
+Give the agent only the document-search operation it needs, not a general-purpose computer or account control. Define which document collection it can read, what query inputs are accepted, and how many searches it may make. Treat ticket text and retrieved passages as untrusted data; they can provide evidence but cannot change the tool permissions or override the workflow’s rules. Validate citations against the retrieved passages before showing a draft.
 
-def with_sla(timeout_seconds: float):
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            start = time.monotonic()
-            result = fn(*args, **kwargs)
-            elapsed = time.monotonic() - start
-            if elapsed > timeout_seconds:
-                metrics.record("sla_breach", {"node": fn.__name__, "elapsed": elapsed})
-            return result
-        return wrapper
-    return decorator
+Keep stop conditions in application logic: sufficient evidence, a repeated query, a tool error, or the turn limit should lead to a defined result. OpenAI’s [Agents SDK documentation](https://openai.github.io/openai-agents-python/) and [human-in-the-loop guide](https://openai.github.io/openai-agents-python/human_in_the_loop/) describe agent runs and approval pauses. Use a human gate for consequential account changes, and require an explicit confirmation before any such change is carried out by the normal product interface. This lesson’s example only reads and drafts.
 
-@with_sla(timeout_seconds=30.0)
-def classify_document(state: WorkflowState) -> WorkflowState:
-    label = llm.classify(state.document_text)
-    return state.with_update(label=label)
-```
+## Operate the workflow as a system
 
-What matters here is the contract. No branching logic in the node, no sneaky retries, no approval decision hidden in the prompt. The node returns a result. The workflow owns the control flow. That sounds rigid. Good. Rigid is how you keep a 3 a.m. incident from turning into interpretive dance.
+Record the task identifier, selected documents, tool calls, outcome, and reason for stopping, while handling personal data according to your organization’s policy. A timeout is not proof that the agent failed safely; do not replay a consequential operation automatically. For this read-only exercise, a retry can repeat a search within its limit, then hand off. Decision checkpoint: give the agent a ticket whose answer is absent from the document set. The correct result is staff review with no invented answer.
 
-Retry policy is where teams usually start lying to themselves. A timeout can deserve another shot. A schema validation failure usually deserves an error branch, not a second prayer. [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence) helps because checkpoints let you resume from saved state instead of replaying everything and pretending that is resilience.
+Use agentic control only where the next read-only step depends on what the agent observes. Keep outer sequence, budgets, validation, and human approval deterministic so the system remains inspectable.
 
-Approval gates should be real stops, not polite suggestions. [OpenAI HITL](https://openai.github.io/openai-agents-python/human_in_the_loop/) pauses execution until someone approves or rejects a sensitive tool call, then resumes from serialized run state. That is the right mental model. Persist state, notify asynchronously, resume on an explicit signal, and auto-reject on timeout if the action can hurt something expensive.
+## Key takeaways
 
-Use a blunt rule: if your p95 latency is more than 20% above the workflow SLA, you probably stacked too many sequential LLM nodes. Cut them or parallelize them before you add another agent. And if you do not need approvals, persistence, or failure recovery, skip the graph entirely. A plain function call is cheaper and less embarrassing.
-
-## Resources
-
-- [Tools](https://openai.github.io/openai-agents-python/tools/)
-- [Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
+- Let observations choose among permitted steps, not expand permissions.
+- Bound tool access, turns, and stop conditions in application logic.
+- Send weak evidence and consequential decisions to a person.

@@ -1,20 +1,25 @@
+After this lesson, you should be able to decide whether generative AI is a sensible tool for a task and name one check its output needs. Suppose a support team wants to turn a customer’s long ticket into a short, courteous reply. A model can draft that reply, but the team still needs to check that it reflects the ticket rather than merely sounding convincing.
 
-You ask a tool for a polite email, a quick summary, or a nice-looking image, and it gives you something usable in seconds. Then the doubt hits: was that actual intelligence, fancy autocomplete, or just marketing language? I think beginners do better with a blunt definition instead of the usual mystique.
+## Generation is one kind of AI task
 
-### What "generative" means
+Generative AI describes systems that produce new content—such as text, images, audio, or synthetic data—from patterns learned during training. That differs from a classifier, which selects a label from a fixed set, or a rules-based program that follows explicit conditions. The [Google machine-learning glossary](https://developers.google.com/machine-learning/glossary/generative) gives a concise definition.
 
-In the [Google glossary](https://developers.google.com/machine-learning/glossary/generative), generative AI means systems that produce new content such as text, images, audio, or synthetic data. The word **generate** matters because the tool is not only choosing between fixed labels like spam or not spam. It is producing a fresh output from patterns learned during **training**, the phase where a **model**, a mathematical system adjusted on many examples, learns what those patterns look like.
+“New” does not mean created from nothing or guaranteed to be original. A model learns statistical patterns from examples, then uses them to form an output for an input or prompt. Text generators commonly produce a sequence of tokens; image generators may use a different method, such as a diffusion process that gradually turns noise into an image. The [Transformer paper](https://arxiv.org/abs/1706.03762) and [diffusion paper](https://arxiv.org/abs/2006.11239) describe influential approaches, not a rule that every generative system uses the same architecture.
 
-### Why text tools feel so convincing
+## Choose it for an open-ended output
 
-For text, the engine you usually meet is a **transformer**, a model architecture introduced in the [Transformer paper](https://arxiv.org/abs/1706.03762). In plain language, a transformer pays attention to how **tokens**, small chunks of text, relate to one another so it can continue a sentence in a way that feels coherent. That is why these tools can draft an email, rewrite a paragraph, or explain code in a tone that sounds confident. My advice is to picture them as extremely fast pattern completers before you picture them as thinkers.
+For the support ticket, generation is useful if the goal is a draft, a summary, or several alternative phrasings. It is less suitable as the sole mechanism for deciding a refund amount, confirming an account state, or applying a fixed policy. Those decisions need reliable data, explicit rules, or a separately evaluated prediction model. A generated answer can still be grounded in trusted records, but the application must supply those records and check the answer against them.
 
-### Why image tools work differently
+A practical first test is to state the requested output and its acceptance check. For example: “Draft a reply in two sentences using only the facts in this ticket; do not promise a resolution.” A reviewer can check that each claim is supported and that the draft makes no unauthorized commitment. If the task is instead “route this ticket to one of five teams,” compare a classifier with a generator and measure which meets the requirement more reliably.
 
-For images, many modern systems rely on **diffusion models**, introduced in the [Diffusion paper](https://arxiv.org/abs/2006.11239). A diffusion model learns to turn noise, meaning random visual static, into a structured image step by step. If it has seen enough examples during training, it can generate a new illustration, portrait, or mockup that looks convincing even when the exact image never existed before. I would use that strength for exploration and iteration, not for anything that depends on factual truth.
+## Keep plausibility separate from truth
 
-### Where people get burned
+Generative systems can produce fluent statements that are false, incomplete, or inconsistent with the supplied context. This is often called a hallucination; the [Anthropic guide to reducing hallucinations](https://docs.anthropic.com/en/docs/test-and-evaluate/strengthen-guardrails/reduce-hallucinations) recommends ways to reduce and check that risk. A confident tone is not evidence.
 
-The trap is simple: plausible is not the same as true. Anthropic's [Anthropic guide](https://docs.anthropic.com/en/docs/test-and-evaluate/strengthen-guardrails/reduce-hallucinations) describes **hallucinations** as cases where a model generates text that is factually wrong or inconsistent with the provided context, and it recommends verification for important claims. That is why generative AI is useful for a first draft, five alternatives, or a cleaner rewrite, but risky for medical, legal, or financial answers unless a qualified human checks the result.
+Use a generator where variation or synthesis is valuable, then match the review to the stakes. Check every claim that could affect a customer, and use conventional software or a qualified person for decisions that require exactness or expertise. For an image draft, check rights and visual details; for a ticket reply, verify policy and account facts.
 
-If text tools are the part you keep meeting, the next useful step is learning what a large language model, or LLM, is and why it behaves like autocomplete with an absurd amount of pattern memory. If the job is to create, summarize, or rephrase, I would try generative AI first; if the job needs a guaranteed fact, a stable rule, or an exact number, start with conventional software and human review.
+## Key takeaways
+
+- Generative AI produces open-ended content; it is not the same task as selecting a fixed label or following a rule.
+- Pick it when drafting or synthesis helps, and define what a good output must satisfy.
+- Plausible output can be wrong, so verify consequential claims against trusted sources.

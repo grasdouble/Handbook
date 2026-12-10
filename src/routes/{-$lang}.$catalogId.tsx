@@ -1,24 +1,29 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { CatalogPage } from '../components';
-import { requireCatalog } from '../library';
+import { requireLearningPath } from '../library';
 import { pageHead } from '../locale';
 
 export const Route = createFileRoute('/{-$lang}/$catalogId')({
   params: { parse: ({ catalogId }) => (catalogId === 'en' ? false : { catalogId }) },
-  loader: ({ params }) => requireCatalog(params.catalogId),
+  loader: ({ params }) => requireLearningPath(params.catalogId),
   head: ({
-    loaderData: catalog,
+    loaderData: learningPath,
     match: {
       context: { language },
     },
   }) =>
-    catalog
-      ? pageHead(language, catalog.id + '/', catalog.title[language], catalog.description[language])
+    learningPath
+      ? pageHead(
+          language,
+          learningPath.id + '/',
+          learningPath.title[language],
+          learningPath.description[language],
+        )
       : {},
-  component: CatalogRoute,
+  component: LearningPathRoute,
 });
 
-function CatalogRoute() {
+function LearningPathRoute() {
   const { language } = Route.useRouteContext();
-  return <CatalogPage language={language} catalog={Route.useLoaderData()} />;
+  return <CatalogPage language={language} learningPath={Route.useLoaderData()} />;
 }

@@ -1,62 +1,33 @@
+A sign-in question is hard to answer when chunking separates the heading “Recovery codes” from its steps, or detaches a table from the note that defines it. In this lesson, you will choose boundaries that preserve meaning before deciding how large each chunk may be.
 
-Your vector search still returns something. Usually the wrong paragraph. The failure is rarely the embedding model. It is the moment you separated a heading from its table, chopped a speaker label away from the answer, or split a code fence in half.
+## Choose boundaries from document structure
 
-I would chunk by document structure first and token budget second. For Markdown, I reach for [MarkdownHeaderTextSplitter](https://docs.langchain.com/oss/python/integrations/splitters/markdown_header_metadata_splitter) because it groups content by headers and keeps that hierarchy in metadata. When the source has already lost its shape, [RecursiveCharacterTextSplitter](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter) is my fallback because it tries larger separators before smaller ones instead of shredding the text immediately.
+Treat chunking as a boundary decision, not a universal splitter setting. A Markdown product guide already has headings and lists; keep a section with its heading and do not cut a table away from its column labels. A transcript needs its speaker attached to the utterance. HTML often has sections and lists worth preserving. Only when structure is missing or a section is too long should a fallback split it further. The [LangChain Markdown header splitter](https://docs.langchain.com/oss/python/integrations/splitters/markdown_header_metadata_splitter) preserves heading hierarchy as metadata, and its [recursive splitter](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter) tries larger separators before smaller ones. [LlamaIndex node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) provide format-aware alternatives.
 
-The trap I fell into was treating Markdown, HTML, transcripts, and OCR text as one generic blob. They are not. [LlamaIndex node parsers](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) inherit document attributes into child nodes, so format-aware chunking is already part of the ingestion model. I normalize first, then pick the cheapest splitter that still preserves the boundary a human cares about.
-
-That choice is easier to enforce with one tiny dispatcher before I wire in any framework abstraction. The pipeline I keep in my head looks like this.
+For the support assistant, imagine a dated guide with sections for “Sign-in,” “Recovery codes,” and “Contact support.” Each chunk should carry its source revision and section path. Include the heading in the embedded text when the chunk would otherwise be ambiguous; metadata alone may help filtering and citation but may not be included in the embedding input. Preserve access scope too: never join a public paragraph and an internal-only instruction into one chunk. Cleaning occurs before this choice, while maximum size and overlap are separate decisions covered in their own lessons.
+The [LlamaIndex node parser modules guide](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/modules/) explains how parser modules carry parent context into child nodes.
 
 ```mermaid
 flowchart LR
-  A[Raw document] --> B[Clean / normalize]
-  B --> C{Split strategy}
-  C --> D[Fixed window]
-  C --> E[Sentence-aware]
-  C --> F[Semantic / structure-aware]
-  D --> G[Chunks]
-  E --> G
-  F --> G
-  G --> H[Embed]
-  H --> I[Store in vector DB]
+  A[Clean source] --> B{Recognize structure}
+  B --> C[Keep section and heading]
+  B --> D[Keep speaker and turn]
+  B --> E[Fallback split]
+  C --> F[Add source context]
+  D --> F
+  E --> F
+  F --> G[Check size separately]
 ```
+This diagram shows boundary selection first and size enforcement as a separate step.
 
-```ts
-type SourceKind = 'markdown' | 'html' | 'transcript' | 'plain';
+## Inspect the resulting passages
 
-export function chunkDocument(input: { kind: SourceKind; text: string }) {
-  if (input.kind === 'markdown') {
-    return chunkMarkdownByHeading(input.text, {
-      maxTokens: 400, // leave room for titles and retrieval prompts
-      keepHeading: true, // the heading usually carries the meaning
-      preserveCodeBlocks: true, // splitting fenced code too early hurts search
-    });
-  }
+Take a synthetic, read-only sign-in ticket and identify the exact guide section needed to answer it. Inspect the proposed chunks without looking at retrieval scores: can a reviewer tell what each passage is about, which guide and revision it came from, and where a table or instruction begins? Check that a heading does not become an orphan chunk and that a fallback split retains the source section path. The expected result is a set of independently understandable passages with their provenance intact, not a particular number of chunks.
 
-  if (input.kind === 'html') {
-    return chunkHtmlBySection(input.text, {
-      allowedTags: ['h1', 'h2', 'h3', 'p', 'li', 'pre'],
-      maxTokens: 400, // recurse only inside a section that is still too large
-    });
-  }
+If a chunk repeatedly needs its neighbor to make sense, revisit its boundary or add the necessary parent heading to the text. If one passage contains two unrelated answers, split at their real structural boundary rather than adding arbitrary overlap. The embedding guide notes that input tokens are billed and bounded, so copying large amounts of context into every chunk has a cost. Keep only the context needed to interpret the passage. Redact secrets and personal ticket details before sending text to an embedding service, and keep source citations separate from the model's authority to act. The assistant may retrieve a guide and draft an answer; a human still confirms any consequential account change.
+The [OpenAI embeddings guide](https://platform.openai.com/docs/guides/embeddings) documents input limits and token billing for the embedding step.
 
-  if (input.kind === 'transcript') {
-    return chunkTranscriptBySpeaker(input.text, {
-      maxTokens: 300, // shorter turns, but speaker labels must stay attached
-      mergeShortTurns: true, // avoid one-line chunks with no standalone meaning
-    });
-  }
-
-  return recursiveChunk(input.text, {
-    maxTokens: 350,
-    overlapTokens: 40, // enough continuity without paying twice for everything
-    separators: ['\n\n', '\n', '. ', ' '],
-  });
-}
-```
-
-Once the boundaries look sane, I still make every chunk explain itself. [LlamaIndex parser modules](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/modules/) point out that surrounding context can live in metadata and that some window metadata is not visible to the LLM or embedding model, so I prepend the parent heading or speaker label to the text I embed instead of trusting metadata alone.
-
-This is also where cost, rate limits, and security become concrete. [OpenAI's embeddings guide](https://platform.openai.com/docs/guides/embeddings) says embeddings are billed per input token and capped by max input size, so aggressive overlap is not free. More tiny chunks also mean more requests, which makes provider quotas show up sooner. And because the full chunk text is what you send to the embeddings API, I redact secrets, API keys, and customer identifiers before indexing.
-
-If I have to choose quickly, I start with section-aware chunks around 300 to 500 tokens, keep overlap under roughly 10%, and recurse only when one section still blows the budget. The moment you need 20% overlap to rescue answer quality, stop tuning models and fix your boundaries first.
+## Key takeaways
+- Preserve headings, tables, lists, and speaker turns before fallback splitting.
+- Carry source, revision, section path, and access scope with each chunk.
+- Evaluate whether each passage stands on its own before tuning its size.

@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "query-expansion",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Expansion de requête",
         "description": "Améliorer la récupération en générant plusieurs variantes de requête et en fusionnant les résultats"
@@ -22,7 +25,10 @@
     },
     {
       "id": "multi-vector-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "RAG multi-vecteurs",
         "description": "Utiliser plusieurs vecteurs par document pour améliorer la précision et la couverture de récupération"
@@ -34,7 +40,10 @@
     },
     {
       "id": "graph-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Graph RAG",
         "description": "Combiner des graphes de connaissances avec le RAG pour capturer des relations et permettre une récupération structurée"
@@ -46,50 +55,62 @@
     },
     {
       "id": "recall",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Rappel",
-        "description": "Mesurer le rappel de récupération : combien de documents pertinents sont récupérés"
+        "description": "Mesurer la couverture des éléments pertinents du corpus annoté dans les résultats du retrieval (rappel@k)"
       },
       "en": {
         "title": "Recall",
-        "description": "Measure retrieval recall: how many relevant documents are retrieved"
+        "description": "Measure how many relevant items in the labeled corpus appear in retrieval results (recall@k)"
       }
     },
     {
       "id": "precision",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Précision",
-        "description": "Mesurer la précision de récupération : combien de documents récupérés sont pertinents"
+        "description": "Mesurer la part des résultats renvoyés qui sont pertinents, pour une unité et un seuil k définis"
       },
       "en": {
         "title": "Precision",
-        "description": "Measure retrieval precision: how many retrieved documents are relevant"
+        "description": "Measure the share of returned results that are relevant, for a defined unit and cutoff k"
       }
     },
     {
       "id": "faithfulness",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Fidélité",
-        "description": "Évaluer si les réponses LLM sont ancrées dans le contexte récupéré et exemptes d'hallucinations"
+        "description": "Vérifier si les affirmations factuelles d’une réponse sont étayées par le contexte récupéré, indépendamment de la couverture ou de l’actualité des sources"
       },
       "en": {
         "title": "Faithfulness",
-        "description": "Assess whether LLM responses are grounded in retrieved context and free of hallucinations"
+        "description": "Check whether a response’s factual claims are supported by retrieved context, independently of source freshness or retrieval coverage"
       }
     },
     {
       "id": "evaluating-a-rag-system",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","rag","retrieval"],
       "fr": {
         "title": "Évaluer un système RAG",
-        "description": "Construire un cadre d'évaluation complet pour les systèmes RAG couvrant la qualité de récupération et de génération"
+        "description": "Localiser les défaillances d’un système RAG en distinguant sélection des sources, retrieval, assemblage du contexte et génération"
       },
       "en": {
         "title": "Evaluating a RAG system",
-        "description": "Build a comprehensive evaluation framework for RAG systems covering retrieval and generation quality"
+        "description": "Diagnose RAG failures by separating source selection, retrieval, context assembly, and answer generation"
       }
     }
   ]

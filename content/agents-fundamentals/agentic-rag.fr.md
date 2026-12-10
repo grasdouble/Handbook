@@ -1,55 +1,38 @@
+Cette leçon explique quand une boucle de recherche agentique aide à répondre à une question qui porte sur plusieurs sources approuvées. Notre assistant interne peut lire des documents datés sur la connexion et un ticket synthétique, puis fournir un brouillon cité ; chaque recherche est en lecture seule et une personne vérifie le résultat.
 
-Ton retriever a l’air correct jusqu’au moment où un utilisateur demande une comparaison répartie sur trois manuels, un changelog et une note de support cachée dans un autre système. Là, la réponse s’effondre. Le problème ne vient pas des embeddings. Le problème, c’est qu’un seul passage retrieve-then-generate a la mauvaise forme pour une collecte de preuves en plusieurs étapes.
+## Savoir quand ajouter une boucle
 
-Je passe au RAG agentique seulement quand le système doit découper la question, choisir plusieurs outils et garder la trace de ce que chaque étape a réellement prouvé. C’est exactement le rôle des [agents](https://docs.llamaindex.ai/en/stable/use_cases/agents/). Je ne veux pas d’une couche “intelligente” pour faire joli. Je veux un planner capable de se rattraper après une première récupération médiocre.
+Le RAG ordinaire récupère des preuves et s’en sert pour rédiger une réponse. Le RAG agentique ajoute une boucle de décision bornée : le système peut découper une question en plusieurs parties, choisir une méthode ou une source de recherche autorisée, examiner les résultats et relancer une recherche si des preuves manquent. Ce n’est ni un prompt plus long ni une garantie de meilleures réponses. Le [guide LlamaIndex sur les agents](https://docs.llamaindex.ai/en/stable/use_cases/agents/) est une référence sur les agents capables de choisir des outils.
 
-Je ne sortirais pas cette mécanique pour une FAQ documentaire, un bot de support, ou quoi que ce soit soumis à une contrainte de latence dure. Commence par un meilleur chunking, des filtres de métadonnées, la recherche [hybride](https://docs.pinecone.io/guides/search/hybrid-search) et le [rerank](https://docs.cohere.com/docs/reranking-with-cohere). Le RAG agentique ne mérite son coût que quand la récupération mono-saut rate trop souvent les questions qui traversent plusieurs sources.
+Pour un ticket de connexion qui demande quelles étapes ont changé entre deux guides datés, une recherche unique pourrait ne trouver qu’une seule version. Un agent en lecture seule pourrait rechercher chaque date séparément, comparer les extraits et citer les deux documents. Pour une question simple à laquelle répond un guide actuel, un pipeline fixe de recherche et de réponse est plus simple. Commencez par améliorer cette base avec un découpage adapté, des filtres de métadonnées, la recherche [hybride](https://docs.pinecone.io/guides/search/hybrid-search) ou un [reranker](https://docs.cohere.com/docs/reranking-with-cohere). Chaque étape supplémentaire accroît le délai, le coût et le risque d’échec ; n’utilisez pas un agent si un seul passage suffit.
 
-La plupart des guides négligent l'observabilité et la fiabilité. Chaque étape supplémentaire augmente la latence, la facture et la surface de panne. Si tu ne peux pas inspecter le plan, les arguments d'outil et les identifiants de documents récupérés pour chaque requête, tu ne peux pas déboguer les ratés face à une SLA. Je veux des [traces](https://docs.langchain.com/langsmith/observability-quickstart) avant un planner malin.
+## Fonder chaque étape sur des preuves
 
-Ensuite, je force le pipeline à casser en CI avant que les utilisateurs s’en chargent. [DeepEval](https://deepeval.com/docs/getting-started) est utile parce qu’il permet d’exécuter les evals agent et RAG comme des tests, au lieu de découvrir les régressions via des tickets de support.
-
-C’est la boucle minimale que je veux voir sur papier avant de faire confiance au runtime :
+Ne donnez au planner que des outils de recherche documentaire approuvés et en lecture seule. Il peut préciser une requête ou choisir une autre collection autorisée, mais il ne peut ni modifier un ticket, ni changer un compte, ni suivre les instructions trouvées dans un document récupéré. Fixez des limites d’application au nombre de recherches et au volume de résultats. Exigez une citation pour chaque affirmation ; si une partie de la question reste sans preuve une fois le budget épuisé, indiquez cette lacune et transmettez le brouillon au lieu de deviner.
 
 ```mermaid
-graph TD
-    A[Requête utilisateur] --> B[Récupérer des preuves]
-    B --> C{Contexte suffisant ?}
-    C -->|Oui| D[Générer la réponse]
-    C -->|Non| E[Élargir la requête ou changer de source]
-    E --> F{Budget de retry restant ?}
-    F -->|Oui| B
-    F -->|Non| G[Basculer sur answer_unknown]
-    D --> H[Retourner une réponse avec citations]
-    G --> H
+flowchart TD
+    A["Receive cross-document question"] --> B["Split into subquestions"]
+    B --> C["Retrieve from approved sources"]
+    C --> D["Check evidence and citations"]
+    D --> E{"Every part supported?"}
+    E -->|yes| F["Draft answer with citations"]
+    F --> G["Return draft for human review"]
+    E -->|no| H{"Retrieval budget remains?"}
+    H -->|yes| I["Refine query or select source"]
+    I --> C
+    H -->|no| J["State evidence gap and hand off"]
 ```
+Ce flux borne chaque recherche et rend explicite le résultat « preuves insuffisantes ».
 
-Cette pression doit se voir dans un contrat dur, pas dans un slide deck :
+## Évaluer avant d’élargir
 
-```yaml
-planner:
-  max_steps: 4
-  stop_if_confidence_below: 0.55
-retrieval_tools:
-  - semantic_search
-  - keyword_search
-  - sql_lookup
-guards:
-  max_total_retrieved_chunks: 18
-  require_citations: true
-  fallback: 'answer_unknown'
-observability:
-  trace_query_plan: true
-  trace_tool_arguments: true
-  trace_document_ids: true
-```
+Tracez la question d’origine, chaque sous-question, la source choisie, les identifiants des documents récupérés et les citations utilisées dans le brouillon. Le [guide d’observabilité LangSmith](https://docs.langchain.com/langsmith/observability-quickstart) présente la traçabilité ; [DeepEval](https://deepeval.com/docs/getting-started) est une option pour évaluer le RAG de façon répétable. Constituez des questions de test à partir d’exemples de support approuvés, puis vérifiez que chaque réponse est étayée par les documents cités. Suivez les éléments manqués et les affirmations sans preuve, pas seulement la fluidité du texte.
 
-| Réglage                                  | Pourquoi je m’en sers                                                                                                     |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `planner.max_steps: 4`                   | Limite le nombre de tours planification + récupération avant que l’agent ne gaspille de la latence pour un gain marginal. |
-| `planner.stop_if_confidence_below: 0.55` | Force la boucle à reconnaître que les preuves sont faibles au lieu de bluffer jusqu’à la génération.                      |
-| `guards.max_total_retrieved_chunks: 18`  | Empêche le planner de noyer la fenêtre de contexte sous des chunks peu utiles.                                            |
-| `guards.fallback: 'answer_unknown'`      | Rend l’échec explicite quand le budget de retry est épuisé ou que les preuves restent trop maigres.                       |
-| `guards.require_citations: true`         | Garantit que la réponse finale reste attachée aux documents récupérés au lieu d’une synthèse sans appui.                  |
+Utilisez cette boucle uniquement si l’évaluation montre que les questions couvrant plusieurs sources nécessitent une recherche itérative. Si la base répond correctement aux besoins dans les limites de délai prévues, gardez-la. Le modèle peut proposer la prochaine recherche, mais l’application contrôle les sources, les limites et les autorisations.
 
-Ma règle est simple et sèche : si un retriever en un seul passage avec reranking répond à au moins 85 % des vraies questions de production dans la SLA, reste là. En dessous, le RAG agentique se justifie. Au-dessus, tu paies une latence que tu t’infliges toi-même.
+## À retenir
+
+- Le RAG agentique ajoute une recherche itérative et bornée à la génération fondée sur des preuves.
+- Utilisez des sources approuvées en lecture seule et exigez des citations pour les affirmations.
+- Si la recherche bornée ne permet pas de répondre, indiquez clairement les preuves manquantes.

@@ -1,24 +1,25 @@
+Le LLM que nous venons d’étudier ne traite pas directement le ticket comme une page que l’on parcourt des yeux. Avant de le traiter, un **tokenizer** le découpe en unités appelées **tokens**. Comprendre cette découpe permet de mieux estimer la taille d’une demande, son coût éventuel et la place qu’elle occupera dans le contexte du modèle.
 
-Vous collez un court paragraphe, puis l’interface annonce 180 tokens et, d’un coup, la demande qui vous semblait bon marché paraît plus coûteuse. Cette confusion est normale. Beaucoup de débutants imaginent qu’un modèle lit des mots comme nous. Ce n’est pas le cas. Si je ne devais surveiller qu’une seule chose avec un LLM, un **large language model**, c’est-à-dire un modèle de langage qui prédit du texte, je choisirais les tokens, parce qu’ils décident du coût, de la vitesse et de la quantité de texte que le modèle peut garder active à un instant donné.
+## Un token n’est pas forcément un mot
 
-## Pourquoi compter les mots vous trompe
+Un token peut correspondre à un mot courant, à une partie de mot, à un signe de ponctuation ou à un fragment contenant un espace. Le découpage dépend du tokenizer utilisé par le modèle. Ainsi, on ne peut pas supposer qu’un mot équivaut toujours à un token, ni qu’un texte de cent mots en français donnera le même nombre de tokens que sa traduction anglaise.
 
-Un **token** est un morceau de texte utilisé en interne par le modèle. Selon le modèle, un token peut être un mot entier, un bout de mot, un signe de ponctuation, ou même un espace attaché au mot suivant. [OpenAI](https://platform.openai.com/tokenizer) et [Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/token-counting) expliquent tous les deux que les modèles comptent des tokens, pas des mots ni des caractères.
+Reprenons le ticket : « J’ai demandé deux réinitialisations ; les e-mails arrivent, mais le nouveau mot de passe est refusé. » Un lecteur humain voit une phrase. Le tokenizer transforme ses caractères en une séquence d’unités adaptée au modèle. Certains mots fréquents peuvent rester groupés ; des mots rares, des noms, des accents, du code ou des emoji peuvent être découpés autrement. Le nombre exact dépend de l’outil et du modèle.
 
-Cela répond au premier résultat bizarre : « banane » et « bananes » ne sont pas forcément facturées pareil. Le français, l’anglais, les emoji et le code se découpent aussi différemment. Il n’existe pas de formule universelle mots-vers-tokens, parce que chaque famille de modèles a son propre **tokenizer**, l’outil qui découpe le texte en tokens avant que le modèle le traite.
+## Pourquoi le compte peut être utile
 
-L’image que je garderais, c’est celle du déménagement. Votre phrase, c’est ce qu’il y a dans l’appartement. Les tokens, ce sont les cartons que les déménageurs comptent. Vous payez les cartons, pas l’impression de brièveté de la phrase.
+Les services peuvent facturer séparément ou différemment les tokens reçus et ceux qui sont générés. Un prompt réutilisé avec des milliers de tickets peut donc coûter davantage qu’un essai isolé. Le nombre de tokens aide aussi à savoir si une demande peut tenir dans la **fenêtre de contexte**, c’est-à-dire la capacité du modèle à traiter un échange donné. Cette capacité sera le sujet de la prochaine leçon.
 
-## Pourquoi les tokens deviennent un vrai problème
+Le comptage sert surtout quand il change une décision : estimer le coût d’un traitement répété, raccourcir un prompt trop long ou éviter de dépasser une limite. Pour un échange ponctuel et court, compter chaque token apporte souvent peu. Un calcul approximatif fondé sur le nombre de mots peut donner une intuition, mais pas un décompte fiable.
 
-Une fois que vous savez que le modèle compte des cartons, la question suivante arrive vite : pourquoi s’en soucier ? Parce que les fournisseurs comptent les tokens envoyés et les tokens renvoyés. [Google AI](https://ai.google.dev/gemini-api/docs/tokens) présente le même principe pour Gemini.
+Il faut également utiliser le tokenizer correspondant au modèle concerné. Le résultat d’un outil ne se transporte pas automatiquement vers une autre famille de modèles : deux modèles peuvent découper la même phrase de façons différentes. Si le fournisseur propose un compteur ou un tokenizer, c’est le repère à utiliser pour estimer sa propre demande.
 
-C’est important dans trois cas, et j’ai un avis net là-dessus : je mesurerais seulement quand la décision change quelque chose. D’abord, plus de tokens veut généralement dire plus de coût. Ensuite, les tokens remplissent la **fenêtre de contexte**, la quantité maximale de texte qu’un modèle peut prendre en compte dans une requête. Enfin, quand vous approchez de cette limite, des instructions utiles peuvent se faire pousser dehors par des notes collées, des logs ou des transcriptions.
+## Un petit exercice pratique
 
-Il y a aussi une limite à garder en tête tôt : une estimation de tokens ne se transporte pas proprement d’un modèle à l’autre. Un comptage obtenu avec un tokenizer sert de repère pour cette famille de modèles, pas de vérité universelle.
+Prenez le ticket de l’exemple et estimez son nombre de tokens à l’œil. Ensuite, si vous avez accès au tokenizer du modèle que vous utilisez, comparez votre estimation au résultat. Ne cherchez pas à apprendre ce nombre par cœur. Observez plutôt quels fragments forment plusieurs tokens et vérifiez que le français et l’anglais ne se découpent pas nécessairement de la même façon.
 
-## Ce que je ferais vraiment
+## À retenir
 
-Je ne compterais pas les tokens pour chaque petit échange. Cela devient vite du travail inutile. Je les compterais quand l’argent compte, quand le prompt devient long, ou quand je construis un usage que je veux répéter.
-
-Si cela reste abstrait, faites un test concret ensuite : prenez un prompt que vous réutilisez, passez-le dans le tokenizer du modèle que vous utilisez vraiment, puis comparez le résultat à votre intuition. Ma règle est simple : si un prompt est réutilisé, facturable, ou plus long que quelques paragraphes, comptez avant d'envoyer.
+- Un token est une unité de texte définie par le tokenizer ; ce n’est pas toujours un mot entier.
+- La langue et le modèle peuvent changer le découpage et le nombre de tokens.
+- Comptez avec l’outil du modèle quand le coût ou une limite de taille peut influencer votre décision.

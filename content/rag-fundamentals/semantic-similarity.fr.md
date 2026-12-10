@@ -1,38 +1,23 @@
+Une recherche attribue un score élevé à « modifier le numéro professionnel » alors que la personne demande comment se connecter après avoir changé de téléphone. Les deux parlent de téléphone, mais le résultat répond-il vraiment à la question ? Cette leçon porte sur l’interprétation du score et le jugement de pertinence, pas sur la fabrication des embeddings.
 
-Votre barre de recherche fonctionne, et pourtant les utilisateurs ratent encore des réponses évidentes. Quelqu'un écrit « comment arrêter de payer ? » alors que votre contenu dit « résilier mon abonnement ». Une recherche par mots-clés peut hausser les épaules devant cette paire, alors qu'un humain voit tout de suite qu'il s'agit de la même intention. La similarité sémantique est l'outil que je choisis quand la formulation change mais pas le sens.
+## Lire le score comme un signal de classement
 
-Le premier correctif consiste à transformer le texte en [embedding](https://platform.openai.com/docs/guides/embeddings). Un embedding est une représentation numérique d'un texte, et OpenAI décrit ces embeddings comme des vecteurs dont la distance reflète le degré de parenté. Le mot « vecteur » impressionne souvent au début, mais l'idée utile est simple : c'est une coordonnée qui place chaque phrase sur une carte du sens. Si deux phrases atterrissent près l'une de l'autre sur cette carte, elles parlent probablement de la même chose.
+Pour comprendre comment les embeddings représentent un contenu et permettent la recherche sémantique, consultez la leçon publique [Embeddings](/llm-fundamentals/embeddings/). Un score est un signal produit par une configuration de recherche donnée ; ce n’est ni une probabilité que le passage soit correct ni une mesure universelle de sa pertinence. Certains systèmes affichent une similarité, où une valeur élevée indique une plus grande proximité ; d’autres affichent une distance, où une valeur basse est préférable. Vérifiez la convention avant d’interpréter le nombre.
 
-Une fois que vous avez ces vecteurs, il faut une manière de les comparer. La [cosine similarity](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise.cosine_similarity.html) mesure à quel point deux vecteurs pointent dans la même direction. Pas besoin de tomber amoureux de la formule. Pour un débutant, le bon réflexe mental est plus simple : un score de cosinus plus élevé signifie souvent un sens plus proche, même si les mots changent.
+Le modèle, la métrique, l’index et la collection de candidats influencent tous l’échelle. Un seuil utile pour une configuration peut échouer dans une autre : ne comparez pas les scores entre systèmes et ne traitez pas un seuil universel comme une règle de pertinence. Même dans un système donné, un score élevé indique quoi examiner en premier, pas si le passage fait autorité ou répond au besoin.
 
-Un minuscule exemple rend tout cela beaucoup moins brumeux avant même de toucher à une base de données :
+## Évaluer l’intention, pas seulement les mots
 
-```python
-from openai import OpenAI
-from sklearn.metrics.pairwise import cosine_similarity
+Une paraphrase peut être pertinente même si elle emploie d’autres mots : « J’ai perdu l’accès après avoir changé de téléphone » peut trouver réponse dans un guide actuel intitulé « Récupérer l’accès après un remplacement de téléphone ». En revanche, une page sur la modification du numéro professionnel partage un mot sans traiter de récupération de compte. Évaluez si le passage répond à la même intention, pas le nombre de termes communs avec la requête.
 
-client = OpenAI()
+Les références exactes et la négation révèlent d’autres faux rapprochements. Si une personne demande le code de politique `AUTH-17`, un passage général sur la récupération de compte ne suffit pas malgré un score élevé : vérifiez le code littéral et la version dans la source. De même, « garder l’ancien téléphone actif » ne signifie pas « désactiver l’ancien téléphone », même si les formulations sont proches. Vérifiez les conditions et la négation avant de juger un candidat pertinent.
 
-def embed(text: str):
-    return client.embeddings.create(
-        model="text-embedding-3-small",
-        input=text,
-    ).data[0].embedding
+## Examiner le passage avant de lui faire confiance
 
-documents = [
-    "Cancel your subscription",
-    "Update your payment method",
-]
-query = "How do I stop paying?"
+Constituez un petit ensemble de questions de support réalistes : paraphrases, identifiants exacts, formulations avec condition ou négation. Pour chacune, décidez à l’avance quelle source datée devrait répondre et quel faux rapprochement ne le devrait pas. Classez les passages renvoyés comme pertinents, partiels ou hors sujet, puis lisez leur texte et leurs détails de source. Vous verrez ainsi si le classement fait remonter des preuves utiles à la tâche ; le score ne remplace pas ce jugement.
 
-doc_vectors = [embed(text) for text in documents]
-query_vector = embed(query)
+## À retenir
 
-scores = cosine_similarity([query_vector], doc_vectors)[0]
-best_match = documents[scores.argmax()]
-print(best_match)
-```
-
-J'aime cet exemple parce qu'il montre le vrai travail : attribuer un score à plusieurs textes candidats, puis garder le plus proche. Quand vous dépassez le stade de la petite liste en mémoire, des outils comme [pgvector](https://github.com/pgvector/pgvector) peuvent stocker les vecteurs et trier les lignes par distance, et des systèmes comme [Pinecone semantic search](https://docs.pinecone.io/guides/search/semantic-search) peuvent renvoyer les enregistrements les plus proches d'une requête. « Plus proche voisin » signifie simplement : le texte stocké dont le vecteur est le plus proche de celui de votre requête.
-
-Voilà le piège, et je préfère le dire tôt aux débutants : la similarité sémantique aide beaucoup, mais elle ne lit pas dans les pensées. Elle peut confondre des textes qui partagent du vocabulaire sans partager la même intention, et elle peut rater des identifiants exacts comme des numéros de facture, des codes produit ou des clauses juridiques. Ma règle est simple : si 2 ou 3 requêtes sur un petit lot de 10 sont des paraphrases que la recherche par mots-clés manque, la similarité sémantique commence déjà à mériter sa place. Si la formulation exacte fait foi, gardez la recherche par mots-clés dans la boucle.
+- Un score classe les candidats dans une configuration donnée ; ce n’est ni une probabilité ni un seuil universel.
+- Vérifiez que le passage correspond à l’intention, y compris les codes exacts, conditions et négations.
+- Lisez la source et vérifiez sa version : un score élevé ne prouve ni la pertinence ni l’exactitude.

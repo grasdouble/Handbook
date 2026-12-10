@@ -1,82 +1,56 @@
+Cette leçon distingue la proposition d’appel structurée d’un modèle du contrat d’exécution des outils géré par l’application. Nous suivrons un assistant de support qui lit un ticket synthétique sur la connexion et des documents produit approuvés et datés, puis fournit un brouillon à vérifier par une personne.
 
-Tu branches ton premier appel LLM, la démo marche, puis le modèle décide de lancer deux recherches, de retenter un write et de réclamer encore un outil juste au cas où. Bravo, ta feature de chat a maintenant des modes de panne.
+## De la proposition au résultat
 
-Je sépare function calling et tool calling parce que cette nuance évite de vraies erreurs d’architecture. Le function calling, c’est le schéma. Le tool calling, c’est la boucle que tu possèdes. Chez les trois fournisseurs, le contrat est presque le même : tu déclares des outils, le modèle renvoie une requête structurée quand il en a besoin, ton code exécute, puis tu réinjectes le résultat. OpenAI le décrit comme un flux en plusieurs étapes, Anthropic comme un échange `tool_use` puis `tool_result`, et Gemini suit la même logique avec des déclarations de fonction et un `id` d’appel que tu renvoies avec le résultat ([OpenAI](https://developers.openai.com/api/docs/guides/function-calling), [Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works), [Gemini](https://ai.google.dev/gemini-api/docs/function-calling)).
+Cette leçon commence quand l’application reçoit une proposition. Le modèle n’appelle pas lui-même le service de recherche : l’application décide si la lecture est autorisée et associe la réponse à l’appel d’origine. Les fournisseurs utilisent des termes qui se recoupent : OpenAI parle de [function calling](https://developers.openai.com/api/docs/guides/function-calling), Anthropic de [`tool_use` et `tool_result`](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/how-tool-use-works), et [Gemini](https://ai.google.dev/gemini-api/docs/function-calling) associe un résultat à un appel par son identifiant.
 
-Le point sous-estimé, ce n’est pas le JSON. C’est le contrôle. Si le modèle gère les retries, les budgets ou les écritures, tu n’as pas construit un agent. Tu as juste délégué ton futur rapport d’incident.
+Le contrat dépasse le schéma. Il définit les outils disponibles, les arguments acceptés, les droits de l’exécuteur, ce qui constitue un résultat valide et la façon d’arrêter le run. Une recherche documentaire pourrait accepter une courte requête et un nom de produit fixe. Son exécuteur utilise l’accès en lecture seule de la personne de support connectée et renvoie des identifiants de documents, leurs dates et des extraits pertinents — pas une connexion généraliste aux données.
 
-Le raccourci que j’aurais aimé piquer plus tôt : traite chaque outil comme une dépendance distante capricieuse, même si aujourd’hui c’est juste un helper local. Cet état d’esprit te pousse vers les timeouts, la validation de schéma, l’idempotence et les logs avant que la production ne devienne désagréablement pédagogique.
+## Maîtriser la boucle
 
-Voilà la boucle que je mettrais vraiment en prod :
-
-```ts
-const MAX_TOOL_HOPS = 4;
-
-for (let hop = 0; hop < MAX_TOOL_HOPS; hop += 1) {
-  const assistantTurn = await callModel({ messages, tools });
-  const toolCalls = readToolCalls(assistantTurn);
-
-  if (toolCalls.length === 0) {
-    return assistantTurn;
-  }
-
-  const toolResults = await Promise.all(
-    toolCalls.map(async (toolCall) => {
-      assertAllowedTool(toolCall.name);
-      const args = validateArgs(toolCall.name, toolCall.args);
-
-      const output = await runWithTimeout(() => executeTool(toolCall.name, args), 4_000);
-
-      return {
-        callId: toolCall.id,
-        output,
-      };
-    })
-  );
-
-  logToolHop({ hop, toolCalls, toolResults });
-  messages.push(assistantTurn, formatToolResults(toolResults));
-}
-
-throw new Error('Too many tool hops');
-```
+À chaque tour du modèle, l’application reçoit soit une réponse finale, soit une ou plusieurs propositions d’appel. Avant toute exécution, une liste d’autorisations et un validateur de schéma refusent les noms inconnus et les arguments mal formés. Les droits sont contrôlés indépendamment de la sortie du modèle. Chaque lecture autorisée est limitée dans le temps et dans le volume des résultats ; l’application consigne l’identifiant d’appel, l’outil choisi, les identifiants de résultats et l’issue. Elle renvoie les résultats associés aux appels correspondants pour que le modèle conserve le bon contexte.
 
 ```mermaid
 sequenceDiagram
-  participant User as Utilisateur
-  participant App as Orchestrateur
+  participant User as Agent de support
+  participant App as Application
   participant Model as Modèle
-  participant Validator as Couche de validation
-  participant Human as Relecteur humain
-  participant Tool as Outil
-  participant Logger as Journalisation
+  participant Check as Validateur
+  participant Search as Recherche en lecture seule
+  participant Log as Journal du run
 
-  User->>App: Entrée utilisateur
-  App->>Model: Envoi des messages + définitions d’outils
-
-  loop Jusqu’à la réponse finale ou la limite de sauts
-    Model-->>App: Tour assistant + éventuels appels d’outils
-    alt Aucun appel d’outil
-      App-->>User: Réponse finale
-    else Appel d’outil demandé
-      App->>Validator: Vérifier l’outil autorisé + valider les arguments
-      Validator-->>App: Appel validé
-      opt Outil d’écriture risqué
-        App->>Human: Demander une approbation
-        Human-->>App: Approuver ou refuser
+  User->>App: Soumettre un ticket synthétique
+  App->>Model: Envoyer ticket et définitions des outils
+  loop Jusqu’au brouillon final ou à la limite de sauts
+    Model-->>App: Réponse finale ou proposition d’appel
+    alt Proposition de lecture reçue
+      App->>Check: Vérifier nom, arguments et accès
+      alt Requête autorisée
+        Check-->>App: Autoriser la lecture
+        App->>Search: Lancer la recherche autorisée
+        Search-->>App: Extraits datés et identifiants
+        App->>Log: Consigner appel et résultat
+        App->>Model: Renvoyer le résultat avec l’identifiant d’appel
+      else Requête refusée
+        Check-->>App: Refuser la demande
+        App->>Log: Consigner le refus
+        App->>Model: Renvoyer le refus avec l’identifiant d’appel
       end
-      App->>Tool: Exécuter avec un timeout
-      Tool-->>App: Résultat de l’outil
-      App->>Logger: Journaliser l’outil, la latence, le résultat
-      App->>Model: Renvoyer tool_result + messages mis à jour
+    else Aucun appel proposé
+      App-->>User: Renvoyer un brouillon cité à vérifier
     end
   end
-
-  opt Limite de sauts atteinte
-    App-->>User: Erreur : trop de sauts d’outils
-  end
 ```
+Cette séquence montre que l’application, et non le modèle, vérifie et exécute chaque lecture.
 
-Quelques habitudes de prod rentabilisent l’effort très vite. Mets une limite dure sur le nombre de sauts, parce qu’un modèle confus peut tourner en rond avec ton budget. Garde les outils d’écriture idempotents, parce qu’un échec partiel adore rejouer la même action. Loggue le nom de l’outil, sa latence et son résultat à chaque saut, parce que “l’agent a été bizarre” n’aide personne. Et si un outil peut bouger de l’argent, contacter des clients ou modifier des données, ajoute une approbation humaine avant exécution.
+## S’arrêter sans risque
 
-Ma règle est simple : j’utilise le tool calling quand le modèle a besoin d’un état frais ou doit choisir entre plusieurs actions externes. Si tu sais déjà quel service appeler, saute le cérémonial et appelle-le toi-même. Moins de boucles, moins de surprises.
+Limitez le nombre de tours du modèle et la durée totale afin qu’une recherche répétée ne continue pas indéfiniment. Si un appel est refusé, si la recherche échoue, si les preuves sont insuffisantes ou si la limite est atteinte, arrêtez-vous avec un état explicite et transmettez le ticket à une personne. Ne relancez pas sans fin et ne remplacez pas silencieusement l’outil par un outil plus large. Cet exemple ne comprend aucune opération d’écriture ou d’envoi : une personne doit confirmer toute modification importante d’un compte selon la procédure habituelle.
+
+Le tool calling est utile lorsque le modèle a besoin d’un état récent ou doit choisir la lecture autorisée la plus pertinente. Si l’application connaît déjà la prochaine opération, un appel direct est plus simple. Pour vérifier une conception, suivez une proposition depuis son nom et ses arguments jusqu’aux contrôles d’accès, à l’exécution, à l’association du résultat, à la journalisation et à la décision d’arrêt. Chaque étape fait partie du contrat de l’application.
+
+## À retenir
+
+- Associez chaque résultat ou refus à la proposition d’origine, même si plusieurs arrivent ensemble.
+- Validez, autorisez, limitez et consignez chaque opération hors du modèle.
+- Gardez ici des outils en lecture seule et confiez les changements importants à une personne.

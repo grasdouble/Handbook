@@ -1,24 +1,25 @@
+The LLM we just studied does not process a ticket directly as a page that someone scans with their eyes. Before processing it, a **tokenizer** splits it into units called **tokens**. Understanding this split helps us estimate the size of a request, its possible cost, and how much room it will take up in the model’s context.
 
-You paste one short paragraph, then the chat app says 180 tokens and suddenly the cheap request in your head feels expensive. That confusion is normal. Most beginners expect a model to read words the way people do. It does not. If I had to watch one thing first with an LLM, a **large language model** that predicts text, I would watch tokens, because tokens decide cost, speed, and how much text the model can keep in play at one time.
+## A token is not necessarily a word
 
-## Why the word count misleads you
+A token can be a common word, part of a word, punctuation, or a fragment that includes a space. The split depends on the tokenizer used by the model. So we cannot assume that one word always equals one token, or that a hundred-word English text will produce the same number of tokens as its French translation.
 
-A **token** is a chunk of text the model uses internally. Depending on the model, one token can be a full word, part of a word, punctuation, or even a space attached to the next word. [OpenAI](https://platform.openai.com/tokenizer) and [Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/token-counting) both explain that models count tokens, not words or characters.
+Take the ticket again: “I requested two password resets; the emails arrive, but the new password is rejected.” A human reader sees a sentence. The tokenizer turns its characters into a sequence of units suited to the model. Some common words may stay together; rare words, names, accents, code, or emoji may be split differently. The exact count depends on the tool and model.
 
-That answers the first weird result: “banana” and “bananas” may not be billed the same way. French, English, emoji, and code also break apart differently. There is no universal words-to-tokens formula, because each model family has its own **tokenizer**, the tool that splits text into tokens before the model processes it.
+## When a count is useful
 
-The analogy I would keep is moving boxes. Your sentence is the stuff in your apartment. Tokens are the boxes the movers count. You pay for boxes, not for how short the sentence felt when you wrote it.
+Services may charge separately or differently for tokens received and tokens generated. A prompt reused across thousands of tickets can therefore cost more than a one-off experiment. Token counts also help tell us whether a request can fit in the **context window**—the model’s capacity for processing a particular exchange. That capacity is the subject of the next lesson.
 
-## Why tokens become a practical problem
+Counting is most useful when it changes a decision: estimating the cost of repeated processing, shortening an overlong prompt, or avoiding a limit. For a short, one-off exchange, counting every token often adds little. A rough estimate based on word count can provide intuition, but it is not a reliable tally.
 
-Once you know the model counts boxes, the next question is obvious: why should you care? Because providers count the tokens you send and the tokens the model sends back. [Google AI](https://ai.google.dev/gemini-api/docs/tokens) explains the same accounting for Gemini.
+Use the tokenizer for the model you actually plan to use. A count from one tool does not automatically transfer to another model family: two models may split the same sentence differently. If the provider offers a counter or tokenizer, use that as your guide for estimating your own request.
 
-That matters in three situations, and I have a clear preference here: I would only measure when the decision changes something. First, more tokens usually means more cost. Second, tokens fill the **context window**, the maximum amount of text a model can consider in one request. Third, when you push near that limit, useful instructions can get crowded out by pasted notes, logs, or transcripts.
+## A short practical exercise
 
-There is one limitation beginners should hear early: token estimates are not portable across all models. A count from one tokenizer is a guide for that model family, not a law of nature.
+Look at the example ticket and estimate its token count by eye. Then, if you have access to the tokenizer for your model, compare your estimate with its result. Do not try to memorize the number. Instead, notice which fragments take more than one token and check that French and English do not necessarily split in the same way.
 
-## What I would actually do
+## Key takeaways
 
-I would not count tokens for every casual chat. That turns into busywork. I would count them when money matters, when the prompt is getting long, or when I am building a workflow I plan to repeat.
-
-If that still feels abstract, do one concrete check next: take a prompt you reuse, run it through the tokenizer for the model you actually use, then compare the number with your guess. My rule is simple: if a prompt is reused, billable, or bigger than a few paragraphs, count before you send.
+- A token is a text unit defined by a tokenizer; it is not always a whole word.
+- Language and model choice can change the split and the token count.
+- Count with the model’s tool when cost or a size limit could affect your decision.

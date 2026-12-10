@@ -1,68 +1,30 @@
+Un assistant interne transforme un ticket de connexion et une documentation produit datée en brouillon de résumé de support. L’inférence est le calcul du modèle pour cette requête, pas tout le service qui reçoit et gère les demandes. La leçon [Comment un LLM génère-t-il du texte ?](/llm-architecture/how-does-an-llm-generate-text/) explique la boucle de génération ; ici, vous allez localiser les délais avant et pendant cette boucle.
 
-Un modèle qui paraît rapide dans un notebook peut donner l'impression d'être cassé dès que deux vrais utilisateurs arrivent en même temps. Le premier token met une éternité, le débit tombe d'un coup, la mémoire GPU grimpe, et la partie vraiment coûteuse n'est plus l'entraînement. C'est le serving.
+## Suivre une requête d'inférence
 
-Le piège dans lequel je suis déjà tombé, c'est d'accuser le modèle trop tôt. La [doc NVIDIA sur le TTFT](https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html) le dit clairement : des prompts plus longs augmentent le temps de prefill, donc le time to first token monte avant même qu'on parle de vitesse de decode. Quand le produit paraît lent, je vérifie donc la taille des prompts et la file d'attente avant de réclamer un autre GPU.
-
-Si le vrai problème vient du chevauchement entre requêtes, je commencerais par la [doc d'optimisation vLLM](https://docs.vllm.ai/en/stable/configuration/optimization/) parce que le scheduler, le continuous batching et les limites du KV-cache sont souvent les leviers qui font bouger la latence p95. Si la cible est un laptop ou une petite machine edge, je préfère livrer [llama.cpp avec GGUF](https://huggingface.co/docs/hub/gguf-llamacpp) plutôt que de traîner une stack de serving plus lourde. Et quand la mémoire est le vrai plafond, la [quantization bitsandbytes](https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes) reste le test le plus rapide pour essayer un chargement en 8 bits ou en 4 bits avant de dépenser plus en hardware.
-
-C'est le modèle mental que je garde : les prompts longs font mal à la latence du premier token, les requêtes qui se chevauchent punissent un batching faible, et les limites de VRAM se transforment très vite en coût. Je traite ces trois pannes séparément parce que la correction n'est pas la même.
-
-Quand je dois trancher vite, je dessine le chemin de serving avant d'ouvrir les benchmarks, parce qu'une bonne partie des mauvais choix vient du fait qu'on mélange latence, batching et contraintes matérielles dans une seule discussion floue.
+Pour un modèle de langage autorégressif, l'inférence comporte généralement deux étapes. Pendant le prefill, le modèle traite les tokens d'entrée et construit l'état d'attention. Pendant le decode, il génère les tokens de sortie un à un en réutilisant l'état mis en cache. Une entrée plus longue peut prolonger le prefill et retarder le premier token. Une fois la génération commencée, la vitesse du decode détermine à quelle vitesse le reste du résumé arrive. La [documentation NVIDIA sur la métrique TTFT](https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html) décrit le temps jusqu'au premier token et son lien avec le traitement du prompt.
 
 ```mermaid
 flowchart LR
-    A[Requête] --> B{Batch important ?}
-    B -->|Non| C{Latence acceptable ?}
-    B -->|Oui| D{Latence acceptable ?}
-    C -->|Non, il faut sortir vite le 1er token| E[Streaming]
-    C -->|Oui, le débit compte plus| F[Batché]
-    D -->|Non, chaque ms se voit| E
-    D -->|Oui, la file d'attente domine| F
-    E --> G{Quantifié ?}
-    F --> G
-    G -->|Oui + VRAM suffisante| H[GPU local]
-    G -->|Non + trafic mutualisé| I[API]
-    G -->|Oui + petite machine| J[Edge]
-    H --> K[Réponse]
-    I --> K
-    J --> K
+    A["Ticket et contexte daté"] --> B["Prefill des tokens d'entrée"]
+    B --> C["Lire et mettre à jour le KV cache d'attention"]
+    C --> D["Décoder le prochain token en boucle"]
+    D --> C
+    D --> E["Renvoyer le brouillon de résumé"]
 ```
+Le diagramme montre le prefill puis le decode répété avec l'état d'attention mis en cache.
 
-Avant de choisir un moteur, j'aime forcer le compromis dans un peu de code.
+Le KV cache consomme de la mémoire à mesure que les tokens s'accumulent, et chaque séquence simultanée a son propre état de cache. Ce poste s'ajoute aux poids du modèle. Des prompts plus longs peuvent donc affecter à la fois le temps jusqu'au premier token et la mémoire. Réutiliser tout le contexte produit daté peut rendre le prompt de support inutilement long ; récupérez uniquement les éléments pertinents et gardez le ticket synthétique et en lecture seule. Ne supprimez pas un contexte nécessaire à un résumé fidèle dans le seul but d'améliorer une métrique.
 
-```ts
-type DeploymentTarget = 'shared-gpu-api' | 'edge-device' | 'team-laptop';
+## Séparer les symptômes d'inférence et de serving
 
-type InferenceInputs = {
-  target: DeploymentTarget;
-  concurrentRequests: number; // Volume de requêtes simultanées attendu au p95.
-  promptTokensP95: number; // Les prompts longs abîment souvent d'abord le premier token.
-  gpuMemoryGb: number; // VRAM réellement disponible, pas le chiffre marketing.
-};
+Les métriques d'inférence décrivent le calcul du modèle : le temps jusqu'au premier token, l'intervalle entre tokens de sortie et le débit en tokens générés répondent à des questions différentes. Le serving ajoute l'attente en file, les limites de requêtes, le batching, le réseau et l'ordonnancement. Une longue attente avant le premier token peut venir du prefill ou d'une file ; une sortie lente après le premier token peut signaler le decode ou une contention de ressources partagées. Ce sont des hypothèses à examiner, pas des diagnostics déduits d'une seule métrique.
 
-export function chooseInferencePlan({ target, concurrentRequests, promptTokensP95, gpuMemoryGb }: InferenceInputs) {
-  if (target === 'shared-gpu-api' && concurrentRequests >= 8) {
-    return {
-      engine: 'vLLM',
-      firstFix: promptTokensP95 > 4000 ? 'réduire les prompts' : 'régler le batching',
-      reason: 'le continuous batching paie souvent dès que les requêtes se chevauchent',
-    };
-  }
+Quand des requêtes se chevauchent, le continuous batching peut améliorer l'utilisation du GPU, mais la politique de batching et l'attente en file peuvent aussi modifier la latence de chaque requête. Le [guide d'optimisation vLLM](https://docs.vllm.ai/en/stable/configuration/optimization/) décrit les réglages pertinents du moteur. Pour une machine locale, [llama.cpp avec GGUF](https://huggingface.co/docs/hub/gguf-llamacpp) est une autre voie de déploiement. Si le problème vient de la mémoire des poids, la [quantification bitsandbytes](https://huggingface.co/docs/transformers/quantization/bitsandbytes) modifie leur représentation ; elle ne corrige pas à elle seule les prompts longs ou les files d'attente.
 
-  if (target === 'edge-device' || gpuMemoryGb <= 16) {
-    return {
-      engine: 'llama.cpp',
-      firstFix: 'choisir un modèle GGUF qui garde de la marge',
-      reason: 'les petites machines sanctionnent le runtime trop gros avant même le modèle',
-    };
-  }
+Point de contrôle : pour un résumé de support lent, demandez d'abord si le délai se situe avant le premier token, entre les tokens ou avant l'arrivée de la requête à l'inférence. Examinez ensuite séparément la longueur du prompt, la pression sur le cache et l'attente en file. Comparez le même ticket synthétique et les mêmes documents datés avec les mêmes réglages ; ne prétendez pas à un gain de vitesse sans mesure sur le moteur et la charge visés. Toute modification importante de compte reste soumise à une confirmation humaine.
 
-  return {
-    engine: 'quantized baseline',
-    firstFix: 'charger en 8 bits ou en 4 bits puis mesurer à nouveau',
-    reason: "itérer à petit coût vaut mieux qu'acheter du hardware trop tôt",
-  };
-}
-```
-
-J'aime ce genre de sketch parce qu'il oblige à choisir. Si la plainte porte sur le premier token, coupez la taille des prompts et supprimez le contexte inutile avant d'acheter plus de GPU. Si le système casse seulement sous concurrence, corrigez d'abord le batching. Je ne paierais une machine plus grosse qu'après l'échec de ces deux vérifications, parce que la facture d'inférence devient ridicule beaucoup plus vite que prévu.
+## À retenir
+- L'inférence comprend le prefill de l'entrée et le decode de la sortie ; le serving gère aussi les requêtes et les files.
+- La longueur du prompt modifie le prefill et le cache ; la concurrence modifie le cache et l'ordonnancement.
+- Diagnostiquez par phase de latence et vérifiez les changements sur la charge visée.

@@ -1,96 +1,38 @@
 
-Quand votre chemin bon marché redirige en douce la moitié du trafic vers un plus gros modèle, vous n'avez pas du routage. Vous avez un bug de facturation avec un joli nom. La classification, l'extraction, la modération et la synthèse longue ne méritent pas le même profil de modèle, et faire semblant du contraire est une excellente façon de cramer le budget avant même d'avoir du volume.
+Le routage de modèles choisit le modèle qui traite une tâche ; il ne décide pas du workflow et n’accorde aucun droit supplémentaire à un agent. Cette leçon route un ticket synthétique de connexion dans un processus de support documenté et vérifiable.
 
-Le but est d'envoyer chaque classe de tâche vers le modèle le moins cher qui tient encore le SLA. Le [guide des modèles OpenAI](https://platform.openai.com/docs/models) le dit sans détour : les gros modèles achètent de la capacité, les petits achètent de la latence et du coût. Donc je classerais d'abord les tâches, puis je routerais ensuite. Un modèle par défaut pour tout faire, c'est de l'architecture paresseuse.
+## Router selon la tâche, pas selon une supposition
 
-Je veux cinq champs par route : alias primaire, alias de fallback, plancher de qualité, budget de latence et plafond de coût. La route doit être choisie avant de lancer l'appel modèle. Ne demandez pas au modèle s'il est le bon modèle. C'est une fausse bonne idée.
+Commencez par identifier la tâche avec des règles applicatives ou une étiquette validée : classification courte, extraction structurée ou rédaction fondée sur des preuves. Associez ensuite cette tâche à un alias de modèle adapté à la qualité, la latence et au coût évalués. Le [guide des modèles OpenAI](https://platform.openai.com/docs/models) décrit leurs différences, mais aucun choix n’est universellement optimal. Gardez la politique de routage hors du prompt afin que le modèle ne choisisse ni ses permissions ni un modèle plus coûteux en douce.
 
-Écrivez la politique d'abord, comme ça la dispute a lieu en review plutôt qu'en plein incident.
+## Écrire la politique avant le trafic
 
-```python
-from dataclasses import dataclass
-
-@dataclass(frozen=True)
-class RoutePolicy:
-    primary_alias: str
-    fallback_alias: str | None
-    quality_floor: float
-    latency_budget_ms: int
-    max_input_cost_per_million: float
-
-ROUTES = {
-    "classification": RoutePolicy("fast-classifier", "deep-generalist", 0.88, 500, 0.40),
-    "extraction": RoutePolicy("fast-extractor", "deep-generalist", 0.90, 800, 0.60),
-    "synthesis": RoutePolicy("deep-generalist", None, 0.94, 4000, 8.00),
-}
-```
-
-Voici le tableau de référence que je garderais à côté de la config du routeur, parce qu'une fois que le trafic monte je n'ai pas envie de reconstruire la politique à partir de littéraux Python.
-
-| Classe de tâche | Condition de déclenchement                                                                  | Alias primaire    | Alias de fallback | Budget de latence | Plafond de coût d'entrée / 1 M de tokens | Plancher de qualité |
-| --------------- | ------------------------------------------------------------------------------------------- | ----------------- | ----------------- | ----------------- | ---------------------------------------- | ------------------- |
-| Classification  | Prompts courts, labellisation, filtrage ou décisions type modération avec forte concurrence | `fast-classifier` | `deep-generalist` | 500 ms            | 0,40 $                                   | 0.88                |
-| Extraction      | Capture de champs structurés dans du texte bruité quand je veux quand même une bonne recall | `fast-extractor`  | `deep-generalist` | 800 ms            | 0,60 $                                   | 0.90                |
-| Synthèse        | Génération longue ou réponses qui demandent plus de raisonnement que de vitesse             | `deep-generalist` | Aucun             | 4000 ms           | 8,00 $                                   | 0.94                |
-
-Si une route rate durablement ces chiffres, je ne commence pas par tripoter les prompts. Je reclassifie la tâche, j'élargis le budget de latence, ou j'accepte que le modèle bon marché n'était pas à la hauteur.
-
-Une fois la politique écrite, gardez la couche de transport sous laisse. LiteLLM documente déjà les fallbacks ordonnés dans son [guide de fiabilité](https://docs.litellm.ai/docs/proxy/reliability) et le routage entre déploiements dans son [guide de load balancing](https://docs.litellm.ai/docs/proxy/load_balancing). Parfait. La couche transport peut exécuter la politique, mais elle ne doit pas inventer la politique.
-
-Voilà la séparation que je mettrais en prod.
-
-```python
-from litellm import Router
-
-router = Router(
-    model_list=[
-        {
-            "model_name": "fast-classifier",
-            "litellm_params": {"model": "provider/small-instruct", "rpm": 600},
-        },
-        {
-            "model_name": "fast-extractor",
-            "litellm_params": {"model": "provider/medium-instruct", "rpm": 300},
-        },
-        {
-            "model_name": "deep-generalist",
-            "litellm_params": {"model": "provider/large-reasoner", "rpm": 60},
-        },
-    ],
-    fallbacks=[
-        {"fast-classifier": ["deep-generalist"]},
-        {"fast-extractor": ["deep-generalist"]},
-    ],
-)
-
-
-def run_route(task_class: str, messages: list[dict]) -> str:
-    spec = ROUTES[task_class]
-    response = router.completion(model=spec.primary_alias, messages=messages)
-    return response.choices[0].message.content
-```
+Par exemple, utilisez un modèle moins coûteux pour classer un ticket dans une catégorie de connexion connue, et un modèle plus capable pour rédiger à partir de plusieurs documents datés uniquement si les évaluations montrent que l’option plus légère ne suffit pas. Ce sont des exemples de politique, pas des performances mesurées. Pour chaque route, précisez la tâche, l’alias primaire, le fallback autorisé, les contrôles de qualité, l’objectif de latence et la limite de dépenses. Ne reprenez pas les chiffres illustratifs d’un tutoriel comme des faits de production ; mesurez-les sur des exemples représentatifs et approuvés.
 
 ```mermaid
 flowchart TD
-    A[Classifier la tâche entrante] --> B{Classe de tâche}
-    B -->|classification| C[Router vers fast-classifier]
-    B -->|extraction| D[Router vers fast-extractor]
-    B -->|synthèse| E[Router vers deep-generalist]
-    C --> F{Le primaire tient le SLA ?}
-    D --> F
-    E --> G[Retourner la réponse]
-    F -->|oui| G
-    F -->|non| H[Basculer vers deep-generalist]
-    H --> I{Trafic vers le fallback > 30 %<br/>pendant 7 jours ?}
-    I -->|non| G
-    I -->|oui| J[Reclassifier la tâche<br/>Élargir le budget de latence<br/>Payer le plus gros modèle]
+  A["Receive synthetic ticket"] --> B["Choose task class"]
+  B -->|Classification| C["Select classification alias"]
+  B -->|Grounded draft| D["Select drafting alias"]
+  C --> E["Validate output"]
+  D --> E
+  E -->|Valid| F["Return draft for staff review"]
+  E -->|Invalid| G["Stop or use approved fallback"]
 ```
+L’application sélectionne la route avant l’appel et valide le résultat avant la revue.
 
-Le routage se dégrade plus vite que ce que les équipes aiment admettre. Le [guide OpenAI sur les evals](https://developers.openai.com/api/docs/guides/evals) dit explicitement que les evals sont essentielles quand on change ou qu'on teste de nouveaux modèles, et c'est exactement pour ça que je veux des evals par route sur une cadence fixe au lieu de dépendre de l'intuition de quelqu'un dans Slack. Si un fournisseur refresh un modèle et que qualité ou latence bougent, la table doit changer dans la même semaine.
+## Rendre le fallback visible
 
-Mon seuil est volontairement banal : si une route envoie plus de 30 % du trafic de production vers le fallback pendant sept jours d'affilée, la route primaire est morte. Reclassifiez la tâche, élargissez le budget de latence, ou payez le plus gros modèle. Le fallback est une assurance, pas votre vraie architecture.
+Un fallback répond à une condition définie, comme l’indisponibilité du modèle primaire ; il ne permet pas de contourner la validation des sorties. Précisez les alias autorisés, les erreurs qui déclenchent un fallback et le comportement du workflow si toutes les options échouent. Un échec de qualité devrait généralement déclencher une revue plutôt qu’un passage discret à un modèle plus puissant. Le [guide de fiabilité LiteLLM](https://docs.litellm.ai/docs/proxy/reliability) documente les fallbacks ordonnés ; son [guide de répartition de charge](https://docs.litellm.ai/docs/proxy/load_balancing) couvre le routage des déploiements. Le transport exécute la politique ; les responsables de l’application la définissent.
 
-## Ressources
+## Évaluer les routes dans le temps
 
-- [Graders OpenAI](https://platform.openai.com/docs/guides/graders)
-- [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/)
+Constituez un petit jeu d’évaluation approuvé, avec des tickets synthétiques et des documents datés. Vérifiez la justesse des catégories, la présence des affirmations citées dans les sources et le comportement en l’absence de preuves ou devant des résultats invalides. Le [guide OpenAI sur les évaluations](https://developers.openai.com/api/docs/guides/evals) explique pourquoi elles comptent lors d’un changement de modèle. Comparez les routes sur les mêmes tâches et consignez des résultats réels avant de modifier les alias ou les budgets. Un taux de fallback, un score qualité ou un plafond de coût ne sont utiles qu’avec un dénominateur et une période définis ; ne présentez jamais une estimation comme une observation.
+
+Point de décision : si le ticket ne nécessite qu’une catégorie, choisissez la route de classification ; s’il faut un brouillon sourcé, appliquez la politique de rédaction et gardez la revue humaine. Le choix de route n’autorise ni l’envoi d’une réponse ni la modification d’un compte.
+
+## À retenir
+
+- Choisissez le modèle selon une politique de tâche, pas selon sa préférence générée.
+- Définissez les conditions de fallback et validez chaque résultat.
+- Évaluez sur des données représentatives et qualifiez honnêtement les mesures.

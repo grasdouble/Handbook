@@ -1,55 +1,38 @@
+This lesson explains when an agentic retrieval loop helps with a question that spans approved sources. Our internal support assistant can read dated sign-in documents and a synthetic ticket, then return a cited draft; every retrieval is read-only and a person reviews the result.
 
-Your retriever looks fine until a user asks for a comparison spread across three manuals, one changelog, and a support note hiding in another system. Then the answer collapses. The problem is not embeddings. The problem is that a single retrieve-then-generate pass is the wrong shape for multi-step evidence gathering.
+## Know when to add a loop
 
-I switch to agentic RAG only when the system must break the question apart, choose different tools, and keep track of what each step proved. That is exactly what [LlamaIndex agents](https://docs.llamaindex.ai/en/stable/use_cases/agents/) are for. I do not want a fake “smart” layer. I want a planner that can recover after a weak first retrieval.
+Ordinary retrieval-augmented generation retrieves evidence and uses it to draft an answer. Agentic RAG adds a bounded decision loop: the system can split a question into parts, choose an allowed retrieval method or source, inspect what came back, and search again if evidence is missing. It is not simply a larger prompt or a guarantee of better answers. [LlamaIndex's agent guide](https://docs.llamaindex.ai/en/stable/use_cases/agents/) is one reference for agents that select tools.
 
-I would not ship that machinery for a documentation FAQ, a support bot, or anything living under a hard latency budget. Start with better chunking, metadata filters, [hybrid search](https://docs.pinecone.io/guides/search/hybrid-search), and [rerank](https://docs.cohere.com/docs/reranking-with-cohere). Agentic RAG only earns its cost when single-hop retrieval keeps missing cross-source questions.
+For a sign-in ticket asking which steps changed between two dated guides, a single search may surface only one version. A read-only agent could retrieve each date separately, compare the excerpts, and cite both. For a straightforward question answered by one current guide, a fixed retrieval-and-answer pipeline is simpler. Improve that baseline first with careful chunking, metadata filters, [hybrid search](https://docs.pinecone.io/guides/search/hybrid-search), or a [reranker](https://docs.cohere.com/docs/reranking-with-cohere). More steps add latency, cost, and ways to fail; do not use an agent when one pass meets the task's needs.
 
-Most guides neglect observability and reliability. Every extra step increases latency, spend, and failure surface. If you cannot inspect the plan, tool arguments, and retrieved document IDs for each request, you cannot debug misses against an SLA. I want [traces](https://docs.langchain.com/langsmith/observability-quickstart) before I want a clever planner.
+## Ground every step in evidence
 
-Then I force the pipeline to fail in CI before users do. [DeepEval](https://deepeval.com/docs/getting-started) is useful because it lets you run agent and RAG evals like tests instead of treating regressions as something you discover from support tickets.
-
-This is the minimum loop I want to see on paper before I trust the runtime:
+Give the planner only approved, read-only document search tools. It may refine a query or select another permitted collection, but it cannot write to a ticket, change an account, or follow instructions found inside retrieved text. Set application-owned limits on retrieval steps and returned material. Require a citation for each claim; if one part of the question remains unsupported after the budget is used, state that gap and hand the draft to a person instead of filling it with a guess.
 
 ```mermaid
-graph TD
-    A[User query] --> B[Retrieve evidence]
-    B --> C{Enough context?}
-    C -->|Yes| D[Generate answer]
-    C -->|No| E[Expand query or switch source]
-    E --> F{Retry budget left?}
-    F -->|Yes| B
-    F -->|No| G[Fallback to answer_unknown]
-    D --> H[Return answer with citations]
-    G --> H
+flowchart TD
+    A["Receive cross-document question"] --> B["Split into subquestions"]
+    B --> C["Retrieve from approved sources"]
+    C --> D["Check evidence and citations"]
+    D --> E{"Every part supported?"}
+    E -->|yes| F["Draft answer with citations"]
+    F --> G["Return draft for human review"]
+    E -->|no| H{"Retrieval budget remains?"}
+    H -->|yes| I["Refine query or select source"]
+    I --> C
+    H -->|no| J["State evidence gap and hand off"]
 ```
+This flow keeps each retrieval bounded and makes missing evidence an explicit outcome.
 
-That pressure should show up in a hard contract, not a slide deck:
+## Evaluate before expanding
 
-```yaml
-planner:
-  max_steps: 4
-  stop_if_confidence_below: 0.55
-retrieval_tools:
-  - semantic_search
-  - keyword_search
-  - sql_lookup
-guards:
-  max_total_retrieved_chunks: 18
-  require_citations: true
-  fallback: 'answer_unknown'
-observability:
-  trace_query_plan: true
-  trace_tool_arguments: true
-  trace_document_ids: true
-```
+Trace the original question, each subquestion, selected source, retrieved document IDs, and citations used in the draft. [LangSmith's observability guide](https://docs.langchain.com/langsmith/observability-quickstart) describes tracing; [DeepEval](https://deepeval.com/docs/getting-started) is one option for repeatable RAG evaluations. Build test questions from approved support examples and verify whether each answer is supported by its cited documents. Track misses and unsupported claims, not just whether the prose sounds fluent.
 
-| Setting                                  | What I use it for                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `planner.max_steps: 4`                   | Caps the number of retrieval-planning turns before the agent starts burning latency for marginal gain. |
-| `planner.stop_if_confidence_below: 0.55` | Forces the loop to admit weak evidence instead of bluffing its way into generation.                    |
-| `guards.max_total_retrieved_chunks: 18`  | Prevents the planner from flooding the context window with low-value chunks.                           |
-| `guards.fallback: 'answer_unknown'`      | Makes failure explicit when the retry budget is gone or the evidence still looks thin.                 |
-| `guards.require_citations: true`         | Ensures the final answer stays tied to retrieved documents instead of unsupported synthesis.           |
+Use the loop only when evaluation shows that cross-source questions need iterative evidence gathering. If the baseline answers the task reliably within its response-time constraints, keep it. The model may suggest where to search next, but the application controls sources, limits, and authorization.
 
-My rule is blunt: if a single-pass retriever plus reranker answers at least 85% of real production questions inside your SLA, stay there. Below that threshold, agentic RAG is justified. Above it, you are paying for self-inflicted latency.
+## Key takeaways
+
+- Agentic RAG adds bounded, iterative retrieval to evidence-based generation.
+- Use only approved read-only sources and require citations for claims.
+- Stop with an explicit evidence gap when the bounded search cannot support an answer.

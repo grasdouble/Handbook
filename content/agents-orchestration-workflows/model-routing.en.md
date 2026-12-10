@@ -1,96 +1,38 @@
 
-When your cheap path silently punts half the traffic to a bigger model, you do not have routing. You have a billing bug with nice branding. Classification, extraction, moderation, and long-form synthesis do not deserve the same model profile, and pretending otherwise is how teams blow the budget before they even hit scale.
+Model routing chooses which model handles a task; it does not decide the workflow or grant an agent new authority. This lesson routes a synthetic sign-in ticket through a documented, reviewable support process.
 
-The job is to send each task class to the cheapest model that still clears the SLA. The [OpenAI models guide](https://platform.openai.com/docs/models) is blunt about the tradeoff: bigger models buy capability, smaller ones buy latency and cost. So I would classify tasks first and route second. One default model for everything is lazy architecture.
+## Route by task, not by guess
 
-I want each route to declare five things: primary alias, fallback alias, quality floor, latency budget, and cost ceiling. The route should be chosen before the model call starts. Do not ask the model to decide whether it is the right model. That is fake cleverness.
+First identify the task with application rules or a validated label: short classification, structured extraction, or evidence-based drafting. Then map that task to a model alias selected for its tested quality, latency, and cost needs. The [OpenAI models guide](https://platform.openai.com/docs/models) describes model differences, but there is no universally best choice. Keep the route policy outside the prompt so the model cannot choose its own permissions or quietly send work to a larger model.
 
-Write the policy first so the argument happens in code review instead of during an incident.
+## Write the policy before traffic arrives
 
-```python
-from dataclasses import dataclass
-
-@dataclass(frozen=True)
-class RoutePolicy:
-    primary_alias: str
-    fallback_alias: str | None
-    quality_floor: float
-    latency_budget_ms: int
-    max_input_cost_per_million: float
-
-ROUTES = {
-    "classification": RoutePolicy("fast-classifier", "deep-generalist", 0.88, 500, 0.40),
-    "extraction": RoutePolicy("fast-extractor", "deep-generalist", 0.90, 800, 0.60),
-    "synthesis": RoutePolicy("deep-generalist", None, 0.94, 4000, 8.00),
-}
-```
-
-Here is the reference table I would keep next to the router config, because once traffic rises I do not want to reverse-engineer policy from Python literals.
-
-| Task class     | Trigger condition                                                                     | Primary alias     | Fallback alias    | Latency budget | Input cost ceiling / 1M tokens | Quality floor |
-| -------------- | ------------------------------------------------------------------------------------- | ----------------- | ----------------- | -------------- | ------------------------------ | ------------- |
-| Classification | Short prompts, labeling, gating, or moderation-style decisions at high concurrency    | `fast-classifier` | `deep-generalist` | 500 ms         | $0.40                          | 0.88          |
-| Extraction     | Structured field capture from messy text where I still need decent recall             | `fast-extractor`  | `deep-generalist` | 800 ms         | $0.60                          | 0.90          |
-| Synthesis      | Long-form generation or reasoning-heavy answers where quality matters more than speed | `deep-generalist` | None              | 4000 ms        | $8.00                          | 0.94          |
-
-If a route keeps missing those numbers, I do not tweak prompts first. I either reclassify the task, widen the latency budget, or admit the cheaper model was never good enough.
-
-Once the policy exists, keep transport on a leash. LiteLLM already documents ordered fallbacks in its [reliability guide](https://docs.litellm.ai/docs/proxy/reliability) and deployment-level routing in its [load balancing guide](https://docs.litellm.ai/docs/proxy/load_balancing). Good. Let the transport layer execute the policy, but do not let it invent the policy.
-
-This is the split I would actually ship.
-
-```python
-from litellm import Router
-
-router = Router(
-    model_list=[
-        {
-            "model_name": "fast-classifier",
-            "litellm_params": {"model": "provider/small-instruct", "rpm": 600},
-        },
-        {
-            "model_name": "fast-extractor",
-            "litellm_params": {"model": "provider/medium-instruct", "rpm": 300},
-        },
-        {
-            "model_name": "deep-generalist",
-            "litellm_params": {"model": "provider/large-reasoner", "rpm": 60},
-        },
-    ],
-    fallbacks=[
-        {"fast-classifier": ["deep-generalist"]},
-        {"fast-extractor": ["deep-generalist"]},
-    ],
-)
-
-
-def run_route(task_class: str, messages: list[dict]) -> str:
-    spec = ROUTES[task_class]
-    response = router.completion(model=spec.primary_alias, messages=messages)
-    return response.choices[0].message.content
-```
+For example, use a lower-cost model for assigning a ticket to a known sign-in category, and a more capable model for drafting from several dated documents only if evaluations show the smaller option is insufficient. These are policy examples, not claims about measured performance. Specify each route’s task, primary alias, allowed fallback, quality checks, latency objective, and spending limit. Do not copy illustrative numbers from a tutorial as production facts; measure against representative, approved examples.
 
 ```mermaid
 flowchart TD
-    A[Classify incoming task] --> B{Task class}
-    B -->|classification| C[Route to fast-classifier]
-    B -->|extraction| D[Route to fast-extractor]
-    B -->|synthesis| E[Route to deep-generalist]
-    C --> F{Primary meets SLA?}
-    D --> F
-    E --> G[Return response]
-    F -->|yes| G
-    F -->|no| H[Fallback to deep-generalist]
-    H --> I{Fallback traffic > 30%<br/>for 7 days?}
-    I -->|no| G
-    I -->|yes| J[Reclassify task<br/>Widen latency budget<br/>Buy the bigger model]
+  A["Receive synthetic ticket"] --> B["Choose task class"]
+  B -->|Classification| C["Select classification alias"]
+  B -->|Grounded draft| D["Select drafting alias"]
+  C --> E["Validate output"]
+  D --> E
+  E -->|Valid| F["Return draft for staff review"]
+  E -->|Invalid| G["Stop or use approved fallback"]
 ```
+The application selects a route before the call and validates the result before review.
 
-Routing rots faster than people admit. The [OpenAI evals guide](https://developers.openai.com/api/docs/guides/evals) explicitly calls evals essential when upgrading or trying new models, which is exactly why I want route-level evals on a schedule instead of relying on somebody's gut feeling in Slack. If a vendor refresh changes quality or latency, the table should move the same week.
+## Make fallback a visible policy
 
-My cutoff is boring on purpose: if a route sends more than 30% of production traffic to fallback for seven straight days, the primary route is dead. Reclassify the task, widen the latency budget, or buy the bigger model. The fallback is insurance, not your real architecture.
+A fallback is a bounded response to a defined condition, such as an unavailable primary model; it is not permission to bypass output validation. State which aliases may be used, which errors allow fallback, and how the user-facing workflow behaves if all options fail. A quality failure should normally stop for review rather than silently escalating to a model with broader capability. LiteLLM’s [reliability guide](https://docs.litellm.ai/docs/proxy/reliability) documents ordered fallbacks, while its [load balancing guide](https://docs.litellm.ai/docs/proxy/load_balancing) covers deployment routing. The transport executes policy; application owners decide it.
 
-## Resources
+## Evaluate routes over time
 
-- [OpenAI graders](https://platform.openai.com/docs/guides/graders)
-- [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/)
+Build a small, approved evaluation set of synthetic tickets and dated documents. Check category accuracy, whether cited claims are present in sources, and the behavior of invalid or missing evidence. The [OpenAI evals guide](https://developers.openai.com/api/docs/guides/evals) explains why evaluation matters when models change. Compare routes using the same tasks and record actual results before adjusting aliases or budgets. A fallback rate, quality score, or cost ceiling is useful only when measured with a defined denominator and interval; never report an estimate as an observation.
+
+Decision checkpoint: if a ticket requires only category assignment, the selected route should be the classification route; if it needs a sourced draft, use the drafting policy and retain human review. Route choice never authorizes a reply to be sent or an account to be changed.
+
+## Key takeaways
+
+- Choose a model from a task policy, not from model-generated preference.
+- Set explicit fallback conditions and validate every result.
+- Evaluate with representative data and label measurements honestly.

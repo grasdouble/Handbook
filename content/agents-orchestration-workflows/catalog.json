@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "prompt-chaining",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "Chaînage de prompts",
         "description": "Enchaîner plusieurs prompts pour décomposer des tâches complexes"
@@ -22,7 +25,10 @@
     },
     {
       "id": "llm-workflows",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "Workflows LLM",
         "description": "Structurer des enchaînements de tâches impliquant plusieurs appels LLM"
@@ -34,7 +40,10 @@
     },
     {
       "id": "multi-agent-architectures",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "Architectures multi-agents",
         "description": "Concevoir des systèmes où plusieurs agents spécialisés collaborent"
@@ -46,7 +55,10 @@
     },
     {
       "id": "agentic-workflows",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "Workflows agentiques",
         "description": "Concevoir des workflows où les agents collaborent pour résoudre des problèmes complexes"
@@ -58,7 +70,10 @@
     },
     {
       "id": "mcp-model-context-protocol",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "MCP (Model Context Protocol)",
         "description": "Utiliser le Model Context Protocol pour standardiser les interactions entre agents et outils"
@@ -70,7 +85,10 @@
     },
     {
       "id": "model-routing",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents","workflows"],
       "fr": {
         "title": "Routage de modèles",
         "description": "Diriger intelligemment les requêtes vers les modèles les plus appropriés"

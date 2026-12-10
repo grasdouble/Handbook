@@ -1,16 +1,15 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { CatalogIndex } from '../components';
-import { categories } from '../library';
 import { pageHead } from '../locale';
 
 const copy = {
   fr: {
     title: 'Manuel technique',
-    description: 'Tous les catalogues et guides du Handbook, classés par sujet.',
+    description: 'Des parcours et leçons sur l’IA, l’architecture et les outils de développement.',
   },
   en: {
     title: 'Technical handbook',
-    description: 'All Handbook catalogs and guides, organized by topic.',
+    description: 'Learning paths and lessons on AI, architecture, and developer tools.',
   },
 };
 
@@ -25,5 +24,5 @@ export const Route = createFileRoute('/{-$lang}/')({
 
 function HomeRoute() {
   const { language } = Route.useRouteContext();
-  return <CatalogIndex language={language} categories={categories} />;
+  return <CatalogIndex language={language} />;
 }

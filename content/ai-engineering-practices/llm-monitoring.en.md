@@ -1,48 +1,23 @@
+A support team can report that sign-in drafts are getting harder to use even when infrastructure dashboards look healthy. Monitoring helps you notice patterns and choose a response. Here, the assistant uses a dated guide and synthetic, read-only tickets; people review drafts and confirm consequential changes.
 
-Your dashboards are green, the CPU is quiet, and users still say the assistant got slower, pricier, and somehow less helpful. I have been burned by that exact gap: infra looked fine while the product was drifting in plain sight.
+## Separate the signals
 
-That is why I start with product pain, not machine health. [OpenTelemetry metrics](https://opentelemetry.io/docs/concepts/signals/metrics/) gives you the base vocabulary for counters, gauges, and histograms, and the [GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) give you a useful starting point for LLM spans and metrics, with the important caveat that they are still marked Development, so I would not treat every name as frozen yet.
+Metrics are numeric measurements aggregated across requests: latency distributions, error counts, or the share of drafts requiring review. Logs are individual structured events, while traces connect operations in one request. These signals answer different questions: a metric can show that `source_missing` cases are rising, a trace can show what happened for one ticket, and a log can record the validation event. [OpenTelemetry metrics](https://opentelemetry.io/docs/concepts/signals/metrics/) describes counters, gauges, and histograms; [Prometheus histograms](https://prometheus.io/docs/practices/histograms/) are a reference for latency distributions. The [GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) may help align names, but check their current maturity.
 
-From there, I keep the first dashboard small: p95 end-to-end latency, cost per successful task, refusal rate, fallback rate, tool error rate by tool name, retrieval hit rate, and one quality proxy such as judge pass rate or human review score. If you only watch latency and token totals, you miss the polite nonsense problem where the model answers fast and wrong.
+## Measure the user-facing workflow
 
-Latency is where teams usually make the first bad trade-off. [Prometheus histograms](https://prometheus.io/docs/practices/histograms/) are still the right mental model for aggregatable latency distributions, and Prometheus now recommends native histograms when your stack supports them. For the LLM-specific layer, I would add [Langfuse observability](https://langfuse.com/docs/observability/overview) for traces and [Langfuse evaluation](https://langfuse.com/docs/evaluation/overview) for online quality checks, but I would still keep paging alerts in the same monitoring stack as the rest of the product.
+Start with a small set connected to decisions: end-to-end response latency, model or retrieval error rate, fallback rate, drafts that need human review, source-validation failures, and cost per completed draft if cost is a concern. For latency, use a distribution such as p95 rather than a single average; report the observation window and enough context to understand request volume. Break down errors by safe categories such as retrieval, provider, or validation. Avoid high-cardinality labels such as ticket IDs, user IDs, prompts, and full document titles; they can create operational costs and expose information.
 
-The trickier part is choosing metrics that force a decision. I do not alert on raw token count. I alert on cost per successful task, because that number changes model choice and prompt scope. I do not page on total tool failures either. I page on tool error rate by tool, because that tells me which dependency is poisoning the agent. If provider throttling is one of your common failures, add retry latency and fallback rate early or you will confuse rate-limit pain with model-quality regressions.
+Do not treat one metric as a quality verdict. Low latency does not mean the cited guide is correct; a review-rate change may reflect a different ticket mix, changed documentation, or a prompt update. For answer quality, use a distinct evaluation run or privacy-safe human-reviewed sample, and label its period and method. Operational metrics can indicate when to run that check, but do not replace it. Product teams may add [Langfuse observability](https://langfuse.com/docs/observability/overview) and [evaluation](https://langfuse.com/docs/evaluation/overview) tools, but keep access, retention, and redaction rules consistent across dashboards and telemetry stores.
 
-This is the starter rule set I would ship first. The thresholds below are placeholders, so tune them from your own baseline after a week or two of real traffic.
+## Connect alerts to a response
 
-```yaml
-alerts:
-  - name: llm-latency-p95
-    query: p95(agent_request_latency_ms) > 12000
-    action: page-oncall
-    # Page only when users are clearly waiting too long.
+Set thresholds from an agreed support objective, a measured baseline, and the number of observations—not from a sample threshold copied into a tutorial. Alert only when someone has a clear action: investigate a rise in retrieval failures, pause a prompt rollout when a trusted quality check regresses, or route staff to the documented manual process when a dependency is unavailable. Decide who owns each alert, what evidence they should inspect, and how to disable draft generation safely. Start with a review notification if evidence is too sparse for paging.
 
-  - name: llm-cost-per-task
-    query: avg_over_time(agent_cost_per_success_usd[1h]) > 0.35
-    action: notify-slack
-    # Review this weekly first, then tighten once pricing is stable.
+Check that dashboards expose trends without exposing ticket content. A useful panel can show counts by error category, model version, and guide revision with privacy-safe labels. Revisit alert rules after product changes; a metric without an owner or response is decoration, while an alert without a safe action creates noise.
 
-  - name: llm-judge-pass-rate
-    query: avg_over_time(agent_judge_pass_rate[30m]) < 0.82
-    action: rollback-last-prompt
-    # This catches quality drops that latency charts will never show.
+## Key takeaways
 
-  - name: tool-error-rate
-    query: rate(agent_tool_errors_total[15m]) / rate(agent_tool_calls_total[15m]) > 0.08
-    action: page-owner
-    # Keep this split by tool name, not just one global error bucket.
-```
-
-I also keep a dead-simple ops matrix next to those alerts, because sleepy on-call brains need defaults more than philosophy:
-
-| Metric             | Normal Range                         | Alert Threshold                     | On-Call Action                                                                          |
-| ------------------ | ------------------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------- |
-| latency_p99        | Under 9s                             | Over 12s for 15m                    | Page on-call, check provider latency, and force fallback if the queue keeps growing     |
-| error_rate         | Under 1%                             | Over 5% for 10m                     | Page the owner, inspect tool and provider errors, and disable the broken path if needed |
-| token_usage        | Within +/- 15% of the 7-day baseline | More than 30% above baseline for 1h | Diff recent prompt changes, clamp context length, and sample bloated requests           |
-| cost_per_request   | Under $0.08                          | Over $0.12 for 1h                   | Switch to the cheaper model tier or cut prompt scope before finance asks questions      |
-| hallucination_rate | Under 5% on judged samples           | Over 10% for 30m                    | Roll back the latest prompt or model change and review bad outputs manually             |
-| cache_hit_rate     | Above 60%                            | Below 40% for 30m                   | Inspect cache keys, warm the hot paths, and check for retrieval drift                   |
-
-My rule is simple: if a metric cannot trigger a page, a rollback, or a weekly cost decision, it does not belong in the first dashboard.
+- Metrics aggregate behavior; logs capture events and traces connect steps in a request.
+- Monitor task outcomes as well as latency, errors, and cost.
+- Base thresholds on your objective and baseline, and assign each alert an owner and action.

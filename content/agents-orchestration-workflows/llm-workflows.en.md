@@ -1,59 +1,35 @@
 
-The first version is always one prompt. Then you ship it, one weird ticket lands, and suddenly that prompt is doing classification, retrieval, drafting, formatting, fallbacks, and damage control.
+Use an LLM workflow when the route through a support task is mostly known, even if it includes explicit decisions. This lesson distinguishes a coded workflow from an agent that chooses its next step dynamically.
 
-Most teams see that mess and jump straight to “we need an agent.” I usually would not. Anthropic draws the line cleanly in [effective agents](https://www.anthropic.com/engineering/building-effective-agents): workflows follow predefined code paths, agents decide the next step dynamically. If you already know the path, take the boring option and keep it deterministic. Boring is underrated when you are the one on call.
+## Keep the control path explicit
 
-A workflow is just explicit orchestration: named steps, bounded branching, and clear inputs and outputs. You can still lock intermediate results with [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), and you can still call real systems with [function calling](https://developers.openai.com/api/docs/guides/function-calling). The trick is that the path stays visible, which makes failures annoyingly obvious in the best possible way.
-
-That choice matters because workflows are cheaper to debug. When step three fails, you know where to look. When an agent loop fails, you often get a vague transcript and a long afternoon. For most product features, deterministic beats clever.
-
-The other thing people skip is cost. OpenAI’s [model selection guide](https://developers.openai.com/cookbook/examples/partners/model_selection_guide/model_selection_guide) is blunt about matching model size to the job, and I would absolutely route with a cheap model first. Let the small model classify, extract, or reject junk. Save the expensive model for the minority of requests that actually need deeper reasoning. Burning your best model on every request is a great way to finance someone else’s GPU.
-
-This is the workflow shape I would ship for support replies:
-
-```ts
-export async function runSupportReplyWorkflow(ticket: Ticket) {
-  const routing = await classifyTicket(ticket.body); // cheap model, strict schema
-
-  if (routing.needsHuman) {
-    return { status: 'escalated', reason: routing.reason };
-  }
-
-  const docs = await retrieveDocs({
-    product: routing.product,
-    topic: routing.topic,
-    maxResults: 4,
-  });
-
-  const draft = await draftReply({
-    ticket,
-    docs,
-    tone: 'clear',
-  });
-
-  const verification = await verifyReply({
-    draft,
-    docs,
-    requireCitations: true,
-  });
-
-  return verification.approved ? { status: 'ready', draft } : { status: 'review' };
-}
-```
+For a synthetic sign-in ticket, staff can define a predictable path: classify the issue, retrieve dated product documentation, draft a cited answer, check it, then return it for review. Code owns the order and bounded branches; a model supplies a result for a step but does not silently redesign the process. Anthropic’s [effective agents article](https://www.anthropic.com/engineering/building-effective-agents) describes this useful distinction: workflows follow predefined paths, while agents dynamically select actions.
 
 ```mermaid
 flowchart TD
-  A["Ticket received"] --> B["Classify ticket\n(cheap model, strict schema)"]
-  B --> C{"Needs human?"}
-  C -- Yes --> D["Escalate with reason"]
-  C -- No --> E["Retrieve docs\n(product, topic, max 4)"]
-  E --> F["Draft reply\n(clear tone)"]
-  F --> G["Verify reply\n(require citations)"]
-  G --> H{"Approved?"}
-  H -- Yes --> I["Output: ready draft"]
-  H -- No --> J["Output: review"]
+  A["Read synthetic ticket"] --> B["Classify issue"]
+  B --> C{"Enough information?"}
+  C -->|No| D["Request staff review"]
+  C -->|Yes| E["Retrieve dated documents"]
+  E --> F["Draft and check cited reply"]
+  F --> G["Return draft to staff"]
 ```
+This flow has a fixed order and an explicit review branch; it never updates an account or sends a message.
 
-A few patterns keep workflows sane. Persist every step result so retries restart from the last good checkpoint instead of replaying the whole chain. Give each step its own timeout and fallback, because retrieval problems and model problems are different failures. Add explicit human review for high-risk branches like refunds, legal language, or medical content. And if the workflow hits provider throttling, surface it as a normal state instead of a spooky “AI error”; the [rate limits guide](https://developers.openai.com/api/docs/guides/rate-limits) makes it clear those limits are part of normal API behavior, not some mystical outage.
+## Specify steps and branches
 
-My rule is blunt: if you can draw the path on one whiteboard, use a workflow. Reach for an agent only when the next step genuinely depends on observations you cannot predict up front.
+Give each step a stable input and output contract. A classifier can return a category from an allowed list; retrieval can return a bounded set of passages with document dates; the checker can return supported, unsupported, or needs-review. Validate those outputs before taking a branch. OpenAI’s [structured outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs) and [function calling guide](https://developers.openai.com/api/docs/guides/function-calling) cover ways to define structured results and application-controlled operations. The application—not generated prose—decides which branch to run.
+
+Plan normal failures as ordinary workflow states. Missing documentation should lead to review, a malformed result to a validation error, and a provider limit to a visible retry or queued state under an explicit policy. The [rate limits guide](https://developers.openai.com/api/docs/guides/rate-limits) is useful context for treating limits as expected behavior. Persisting a checkpoint can help resume a long process, but do not add persistence or retries where a simple function is enough.
+
+## Choose workflow or agent
+
+Use a workflow when you can list the allowed steps and decisions before execution. Consider an agent only when observations during the run genuinely determine which permitted step comes next, and bound its tools, turns, and stop conditions. A workflow may contain an agentic step, but that does not make the entire control path unpredictable. Keep consequential account changes outside the model’s authority: show a proposed change and require an authorized person to confirm it through the normal application.
+
+Decision checkpoint: if the ticket lacks a product or symptom, the expected result is the review branch—not another model call that guesses. That answer is easy to check against the workflow definition.
+
+## Key takeaways
+
+- Workflows keep sequence and branching in application code.
+- Validate model outputs before using them to choose a branch.
+- Reserve agent autonomy for genuinely dynamic, bounded decisions.

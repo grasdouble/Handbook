@@ -1,40 +1,49 @@
 {
   "title": {
-    "fr": "Comprendre les agents IA",
-    "en": "Understanding AI Agents"
+    "fr": "Construire des agents IA",
+    "en": "Build AI Agents"
   },
   "description": {
-    "fr": "Découvrir ce que sont les agents IA, leurs capacités et comment ils fonctionnent",
-    "en": "Discover what AI agents are, their capabilities, and how they work"
+    "fr": "Apprenez à encadrer les appels d’outils, la mémoire, la planification et l’autonomie d’un agent.",
+    "en": "Learn to manage an agent’s tool calls, memory, planning, and autonomy."
   },
   "guides": [
     {
       "id": "function-calling",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents"],
       "fr": {
-        "title": "Appel de fonctions",
-        "description": "Permettre aux LLMs d'appeler des fonctions externes pour étendre leurs capacités"
+        "title": "Définir une demande d’appel de fonction",
+        "description": "Décrire une opération et reconnaître une proposition dont le nom et les arguments respectent le contrat"
       },
       "en": {
-        "title": "Function calling",
-        "description": "Allow LLMs to call external functions to extend their capabilities"
+        "title": "Define a function call proposal",
+        "description": "Describe an operation and recognize a proposal whose name and arguments match the contract"
       }
     },
     {
       "id": "tool-calling",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents"],
       "fr": {
-        "title": "Appel d'outils",
-        "description": "Donner aux agents la capacité d'utiliser des outils externes pour accomplir des tâches"
+        "title": "Exécuter un appel d’outil",
+        "description": "Autoriser une opération, associer son résultat à la proposition et borner la boucle d’exécution"
       },
       "en": {
-        "title": "Tool calling",
-        "description": "Give agents the ability to use external tools to accomplish tasks"
+        "title": "Execute a tool call",
+        "description": "Authorize an operation, match its result to the proposal, and bound the execution loop"
       }
     },
     {
       "id": "what-is-an-ai-agent",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","agents"],
       "fr": {
         "title": "Qu'est-ce qu'un agent IA ?",
         "description": "Comprendre ce qu'est un agent IA et en quoi il diffère d'un simple LLM"
@@ -46,7 +55,10 @@
     },
     {
       "id": "agent-memory",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents"],
       "fr": {
         "title": "Mémoire des agents",
         "description": "Comprendre comment les agents utilisent la mémoire pour maintenir le contexte et apprendre"
@@ -58,7 +70,10 @@
     },
     {
       "id": "task-planning",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents"],
       "fr": {
         "title": "Planification de tâches",
         "description": "Découvrir comment les agents décomposent des objectifs complexes en tâches exécutables"
@@ -70,7 +85,10 @@
     },
     {
       "id": "agentic-rag",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","agents"],
       "fr": {
         "title": "RAG agentique",
         "description": "Combiner les capacités des agents avec le RAG pour une recherche d'information intelligente"
@@ -82,7 +100,10 @@
     },
     {
       "id": "autonomous-agents",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","agents"],
       "fr": {
         "title": "Agents autonomes",
         "description": "Découvrir comment les agents peuvent agir de manière autonome pour atteindre des objectifs"

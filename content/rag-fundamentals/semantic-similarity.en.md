@@ -1,38 +1,23 @@
+A support search returns a high similarity score for “change phone number in the staff directory” when the question is “I changed phones; how do I sign in?” The wording overlaps, but does the result answer the question? This lesson focuses on interpreting a similarity score and judging passage relevance, not on how embeddings are built.
 
-Your search box is working, yet users still miss obvious answers. Someone types "How do I stop paying?" and your content says "Cancel your subscription." Keyword search can shrug at that pair, even though any human would call it the same intent. Semantic similarity is the tool I reach for when wording changes but meaning does not.
+## Read the score as a ranking signal
 
-The first fix is to turn text into an [embedding](https://platform.openai.com/docs/guides/embeddings). An embedding is a numeric representation of text, and OpenAI describes embeddings as vectors whose distance reflects relatedness. "Vector" sounds scarier than it is: think of it as a coordinate that places each sentence somewhere on a meaning map. If two sentences land near each other on that map, they probably talk about the same thing.
+For how embeddings represent content and enable semantic search, see the published [Embeddings lesson](/en/llm-fundamentals/embeddings/). A score is a signal produced by one search setup; it is not a probability that a passage is correct or a universal measure of relevance. Some systems report similarity, where a higher value is closer; others report distance, where a lower value is closer. Check which convention is in use before interpreting the number.
 
-Once you have vectors, you need a way to compare them. [Cosine similarity](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise.cosine_similarity.html) measures how closely two vectors point in the same direction. You do not need to love the formula. For a beginner, the useful mental model is simpler: a higher cosine score usually means closer meaning, even when the words differ.
+The model, metric, index, and candidate collection all affect the scale. A threshold that works for one setup may fail in another, so do not compare scores across systems or treat a universal cutoff as a relevance rule. Even within one setup, a high score tells you what to inspect first, not whether the passage is authoritative or answers the user’s need.
 
-A tiny example makes this less foggy before you touch any database:
+## Judge intent, not just shared wording
 
-```python
-from openai import OpenAI
-from sklearn.metrics.pairwise import cosine_similarity
+A paraphrase can be relevant even when it uses different words: “I lost access after changing phones” may be answered by a current guide titled “Recover access after replacing your phone.” But a page about changing the office phone directory number shares a keyword without addressing account recovery. Judge whether the passage answers the same intent, not how many terms it shares with the query.
 
-client = OpenAI()
+Exact references and negation expose other near misses. If someone asks for policy code `AUTH-17`, a general account-recovery passage is not an adequate match just because it has a high score; verify the literal code and version in the source. And “keep the old phone active” is not equivalent to “disable the old phone,” even though the phrases are close. Check conditions and negation before treating a candidate as relevant.
 
-def embed(text: str):
-    return client.embeddings.create(
-        model="text-embedding-3-small",
-        input=text,
-    ).data[0].embedding
+## Review the passage before trusting it
 
-documents = [
-    "Cancel your subscription",
-    "Update your payment method",
-]
-query = "How do I stop paying?"
+Use a small set of realistic support questions: paraphrases, exact identifiers, and wording with a condition or negation. For each, decide in advance which dated source should answer it and which plausible near miss should not. Label returned passages as relevant, partial, or irrelevant, then read the text and its source details. This shows whether the ranking surfaces useful evidence for the task; the score itself is not a substitute for that judgment.
 
-doc_vectors = [embed(text) for text in documents]
-query_vector = embed(query)
+## Key takeaways
 
-scores = cosine_similarity([query_vector], doc_vectors)[0]
-best_match = documents[scores.argmax()]
-print(best_match)
-```
-
-I like this example because it shows the real job: score a query against several candidate texts, then keep the closest one. When you outgrow a toy list in memory, tools such as [pgvector](https://github.com/pgvector/pgvector) can store vectors and sort rows by distance, and systems such as [Pinecone semantic search](https://docs.pinecone.io/guides/search/semantic-search) can return the nearest records for a query. "Nearest neighbor" just means the stored text whose vector is closest to your query vector.
-
-Here is the catch, and beginners deserve to hear it early: semantic similarity is helpful, not psychic. It can confuse texts that share vocabulary but not intent, and it can miss exact identifiers such as invoice numbers, product codes, or legal clauses. My rule is simple: if 2 or 3 queries out of a rough test set of 10 are paraphrases that keyword search misses, semantic similarity is already earning its keep. If exact wording is the contract, keep keyword search in the loop.
+- A similarity score ranks candidates within a configured search setup; it is not a probability or universal cutoff.
+- Judge whether a passage matches the user’s intent, including exact codes, conditions, and negation.
+- Read the source and verify its version; a high score alone does not establish relevance or correctness.

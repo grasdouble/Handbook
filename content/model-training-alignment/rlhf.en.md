@@ -1,46 +1,40 @@
 
-Your assistant looked polished in evals, then customers used it for a week and filed the same complaint three different ways: too agreeable to bad requests, too rigid on harmless ones, and weirdly verbose the moment confidence dropped. That is the mess RLHF tries to clean up. Pretraining buys capability. It does not buy a behavior contract.
+An internal support assistant may know the product terms yet answer too confidently, refuse harmless sign-in help, or imply it changed an account. This lesson’s objective is to explain how human feedback guides a policy through distinct data and training stages, and what held-out checks keep that process honest.
 
-## What RLHF actually adds
+## RLHF has separate training signals
 
-The recipe in the [InstructGPT paper](https://arxiv.org/abs/2203.02155) is simple: supervised fine-tuning on demonstrations, a reward model trained on ranked outputs, then policy optimization. That last step usually leans on ideas from the [PPO paper](https://arxiv.org/abs/1707.06347) with a KL penalty toward a reference policy, because the whole point is to move behavior without wiping out general usefulness.
+In the [InstructGPT recipe](https://arxiv.org/abs/2203.02155), reinforcement learning from human feedback (RLHF) follows supervised fine-tuning (SFT) on demonstrations. A demonstration is an input paired with a response that shows the behavior to imitate. It is not a preference comparison or a reward.
 
-That structure answers the real product problem. Most painful failures are preference failures. "Helpful but calibrated." "Refuse the dangerous request, not the harmless adjacent one." "Use tools when they help, not to show off." Pairwise judgments capture those tradeoffs better than pretending you have perfect labels.
+Next, people compare candidate responses to the same prompt. For example, for a synthetic read-only ticket that says Pro and a dated article that says SSO is available on Enterprise, a reviewer may prefer the answer that cites the article, avoids claiming eligibility, and leaves changes to a human. The comparison says which response is preferred; it is not itself a demonstration of the only acceptable wording. A reward model learns to predict such comparisons and assigns scores to candidate responses. It is neither the policy that answers tickets nor the human preference pair.
 
-When I explain RLHF to a team, I draw the loop because the important part is not the acronym. It is the operational conveyor belt you just signed up to run.
+The policy is then optimized using the reward model, often with a reinforcement-learning method such as [PPO](https://arxiv.org/abs/1707.06347). A reference-policy constraint can help limit how far the updated policy moves. In short: demonstrations train SFT, comparison labels train a reward model, and the reward signal guides policy optimization. Each stage has its own data and failure modes.
 
 ```mermaid
 flowchart LR
-    A[SFT on demonstrations] --> B[Train reward model on ranked outputs]
-    B --> C[PPO policy optimization]
-    C --> D[Alignment evaluation]
-    D --> E{Good enough in production?}
-    E -->|Iterate| F[Collect new preferences and failure cases]
-    F --> B
-    E -->|Deploy| G[Deploy updated policy]
+    A[SFT on human demonstrations] --> B[Collect human preference pairs]
+    B --> C[Train reward model on comparisons]
+    C --> D[Optimize response policy with RL]
+    D --> E[Evaluate on held-out tickets]
+    E --> F{Meets behavior contract}
+    F -->|No| B
+    F -->|Yes| G[Human review before deployment]
 ```
+The diagram distinguishes the demonstration, preference, reward-model, and policy stages.
 
-## Why teams still pay the RLHF tax
+## Make the reward signal answer to a policy
 
-Once the model is in production, static datasets stop being enough. New abuse patterns show up, refusal style drifts, and raters find edge cases your offline evals never touched. RLHF gives you a loop to turn those judgments into behavior updates. If you care about safety SLAs, escalation handling, or tool-use discipline, that loop is the product, not a training detail.
+Before collecting comparisons, define what reviewers should value: use the supplied dated source, be clear about uncertainty, answer harmless questions, and never claim to make a consequential change. Calibrate reviewers with examples and examine disagreements. If the policy is vague, a reward model can learn inconsistent judgments rather than resolve them.
 
-That is also why I would not start here by default. RLHF is powerful, but it is ops-heavy on purpose. You need stable preference collection, rater calibration, disagreement reviews, reward-model drift checks, and rollback criteria after each tuning round. If you cannot run that machinery, you do not have an RLHF program. You have a one-off experiment.
+A learned reward is only an approximation of those judgments. The policy may discover that verbose answers, unnecessary refusals, or confident-sounding guesses score well, even when they violate the intended behavior. This is reward hacking: optimization follows the scoring signal, not the team’s unrecorded intent. Monitor these failure categories and keep a rollback option; a higher reward-model score alone is not proof of better support.
 
-This is the trade-off table I would force into the kickoff doc before anyone says "we'll just add RLHF later."
+## Evaluate on unseen cases
 
-| Stage        | Data Required                                                    | Cost                 | Failure Mode                                                           |
-| ------------ | ---------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------- |
-| SFT          | High-quality demonstrations with the target tone and task style  | Medium               | The model copies surface style but misses the real preference boundary |
-| Reward model | Ranked or pairwise preference data with calibrated raters        | Medium to high       | The scorer learns annotator quirks instead of product quality          |
-| PPO          | Prompt set, reward model, reference policy, and rollback metrics | High                 | Reward hacking, verbosity inflation, and unstable policy updates       |
-| Evaluation   | Offline evals, production traces, and human review on edge cases | Medium and recurring | You measure the wrong thing and ship regressions with confidence       |
+Keep held-out synthetic tickets and dated articles separate from demonstrations and preference comparisons. Include changed article dates, missing ticket details, benign requests, and cases where approval is required. Review the policy’s source attribution, accuracy, uncertainty, refusal behavior, and whether it avoids claiming to act. Also check general support quality for regressions. Reusing the same comparisons for evaluation would make the result less informative.
 
-## Where RLHF gets expensive fast
+RLHF adds a reward model and an optimization loop, so it takes more data operations and monitoring than SFT alone. If the desired behavior is stable and well represented by clean preference pairs, [DPO](https://arxiv.org/abs/2305.18290) offers a different offline approach without a separately trained reward-model stage. Neither method replaces policy review, held-out evaluation, or human confirmation of consequential account changes.
 
-The ugly part is objective misspecification. The policy optimizes the reward you managed to encode, not the product quality you meant. Treat reward hacking as the default threat model: verbosity inflation, fake nuance, refusal overreach, or polished nonsense that raters accidentally scored well. If you are not watching those patterns in production, the training win is probably fake.
+## Key takeaways
 
-That is why [Constitutional AI](https://arxiv.org/abs/2212.08073) matters. It replaces much of the human-comparison burden with explicit principles and model-generated critiques. I like that direction because it attacks labeling cost directly. It does not remove the core problem, though. You still need a target behavior that survives contact with users, and you still need monitoring strong enough to catch models gaming the signal.
-
-## Decision rule
-
-I would choose [DPO paper](https://arxiv.org/abs/2305.18290) first when the target behavior is stable and the preference data is already good. Choose RLHF only when behavior has to keep moving after launch and you can afford the monitoring loop. If you are not prepared to run preference collection and post-tuning rollback checks as an ongoing function, skip RLHF.
+- Demonstrations, preference pairs, reward scores, and the response policy are distinct.
+- RLHF uses comparisons to train a reward model, then uses its signal to optimize a policy.
+- Test on held-out synthetic cases and watch for reward hacking and regressions.

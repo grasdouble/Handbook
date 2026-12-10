@@ -1,49 +1,29 @@
+Un assistant reçoit un ticket de support et en prépare un résumé pour la personne qui va répondre. Le ticket dit :
 
-Un chatbot rédige un e-mail correct, votre téléphone se déverrouille avec votre visage, et une appli musicale semble deviner votre humeur. Puis toutes les pages marketing appellent ça « IA », et d'un coup le mot devient presque inutile. Si ça vous agace, tant mieux. L'agacement est logique : l'étiquette est large, et les débutants reçoivent souvent des slogans à la place d'une vraie grille de lecture.
+> Depuis lundi, je n’arrive plus à me connecter. J’ai demandé deux réinitialisations : les e-mails arrivent, mais le nouveau mot de passe est refusé. J’ai aussi une commande en attente.
 
-### L'IA est une étiquette, pas une explication
+L’assistant pourrait résumer : « La cliente ne parvient toujours pas à se connecter après deux réinitialisations. Les e-mails arrivent, mais le nouveau mot de passe est refusé. Elle mentionne aussi une commande en attente. » Cette petite tâche suffit pour introduire l’intelligence artificielle sans lui prêter des pouvoirs mystérieux.
 
-Le point de départ le plus utile vient de l'[OECD](https://oecd.ai/en/ai-principles) : un système d'IA est un système basé sur une machine qui déduit comment produire des sorties comme des prédictions, du contenu, des recommandations ou des décisions à partir des données qu'il reçoit. Dit comme ça, c'est formel, mais l'idée pratique est simple. L'IA n'est pas une machine magique unique. C'est une famille de méthodes utilisées pour réaliser des tâches qui ont, vues de l'extérieur, un petit air humain.
+## Partir de la tâche, pas du mot « intelligence »
 
-Je commencerais par le mot **tâche**. C'est lui qui vous garde sur terre. Un système d'IA peut trier des photos, suggérer une chanson, détecter une fraude ou répondre à une question. En revanche, ce mot ne vous dit pas, à lui seul, si le système comprend quoi que ce soit comme une personne.
+Dans ce contexte, un système d’**intelligence artificielle (IA)** reçoit une entrée — le ticket — et produit une sortie utile — un résumé. Plus généralement, un système d’IA déduit à partir de ses entrées comment produire une prédiction, une recommandation, une décision ou du contenu. L’étiquette décrit une grande famille de systèmes, pas une machine unique ni une explication complète de son fonctionnement.
 
-### Pourquoi le mot IA recouvre tant de choses
+La question la plus concrète est donc : **quelle tâche le système accomplit-il ?** Ici, il condense le ticket. Il ne répond pas encore au client, ne répare pas son compte et ne vérifie pas sa commande. Ces objectifs différents demanderaient d’autres tâches et, éventuellement, d’autres systèmes.
 
-Le nom lui-même remonte à [Dartmouth](https://home.dartmouth.edu/about/artificial-intelligence-ai-coined-dartmouth), où le champ a été nommé en 1956 autour de l'idée que certaines parties de l'intelligence pouvaient être décrites assez précisément pour qu'une machine les simule. Cette ambition était immense, donc l'étiquette est restée immense. Avec le temps, elle a fini par couvrir des approches très différentes, depuis les systèmes à règles jusqu'aux modèles modernes entraînés sur des données.
+## Une tâche réussie ne prouve pas une pensée humaine
 
-C'est la première distinction que je garderais en tête si vous débutez : IA ne veut pas automatiquement dire machine qui pense comme un humain. Dans la vie courante, vous utilisez presque toujours des systèmes spécialisés. Ils ressemblent plus à des stagiaires très concentrés qu'à des génies universels. Utiles, parfois impressionnants, et tout à fait capables de produire une erreur étrange dès qu'ils sortent de leur domaine.
+Le résumé paraît naturel parce que le système produit du langage familier. Cela ne permet pas de conclure qu’il comprend la situation comme une personne, qu’il ressent de l’empathie ou qu’il connaît l’état réel du compte. Nous pouvons juger ce que nous observons : le résumé conserve-t-il les faits du ticket ? A-t-il inventé une cause ? A-t-il omis un détail nécessaire à la prochaine étape ?
 
-### Alors, qu'est-ce qui change par rapport à un logiciel classique ?
+Cette distinction rend l’IA moins mystérieuse et l’évaluation plus pratique. Pour notre ticket, on peut comparer la sortie à la source : les deux réinitialisations sont présentes, les e-mails arrivent, le nouveau mot de passe est refusé, et la commande est seulement dite « en attente ». Si l’assistant écrit que la commande est expédiée, il a ajouté une information qui ne figurait pas dans la demande.
 
-Un programme classique suit des règles écrites directement par une personne qui développe. Pensez à un thermostat : si la température dépasse un seuil, on fait l'action prévue. Beaucoup de systèmes d'IA fonctionnent autrement. Ils utilisent des **données d'entraînement**, c'est-à-dire des exemples utilisés pendant l'apprentissage pour ajuster le modèle, comme le définit [Google Cloud](https://cloud.google.com/vertex-ai/docs/glossary#training-data), au lieu d'écrire chaque règle une par une.
+## Le même objectif, plusieurs méthodes
 
-|                                 | Logiciel classique                            | Système d'IA                                     |
-| ------------------------------- | --------------------------------------------- | ------------------------------------------------ |
-| Source de la logique            | Règles écrites par une personne qui développe | Motifs appris à partir de données d'entraînement |
-| Comportement                    | Déterministe                                  | Statistique / probabiliste                       |
-| S'adapte à de nouveaux exemples | ✗                                             | ✓ (par ré-entraînement)                          |
-| Exemple                         | Thermostat                                    | Filtre anti-spam                                 |
+Un programme peut aussi transformer un ticket en texte au moyen de règles écrites à l’avance. Par exemple, une règle pourrait reconnaître l’expression « mot de passe refusé » et l’insérer dans un modèle de phrase. D’autres systèmes apprennent des régularités à partir d’exemples. Les deux approches peuvent participer à des produits qualifiés d’IA ; le mot seul ne révèle donc pas la méthode.
 
-Cette réponse compte parce qu'elle explique l'étrangeté que les gens remarquent juste après. Si un système apprend des motifs à partir d'exemples, il peut être brillant mardi et déroutant mercredi. L'approche du [NIST](https://www.nist.gov/artificial-intelligence) aide beaucoup ici, parce qu'elle traite l'IA comme quelque chose qu'il faut mesurer, évaluer et gérer en termes de risque, pas comme un cerveau numérique mystérieux.
+Quand un outil se présente comme intelligent, demandez-vous quelle entrée il utilise, quelle sortie il doit produire et comment on sait que cette sortie est correcte. Pour un résumé de support, une bonne mesure pourrait être la présence des faits importants et l’absence d’affirmations sans source. Le critère dépend de la tâche : un résumé fidèle n’est pas la même chose qu’une réponse aimable ou qu’une résolution technique.
 
-### La position qui me paraît la plus saine
+## À retenir
 
-Quand un produit dit qu'il utilise de l'IA, je traduis d'abord ça par « système spécialisé qui repère des motifs », jusqu'à preuve du contraire. Je trouve que c'est le meilleur réflexe. Ça coupe court au battage, et ça mène à de meilleures questions : pour quelle tâche ce système a-t-il été entraîné, quelles données l'ont façonné, et qui vérifie que le résultat est assez bon ?
-
-Cet état d'esprit prépare aussi très bien la suite. L'étape utile juste après, c'est de comprendre la différence entre IA, machine learning et deep learning, parce que c'est là que le grand parapluie commence enfin à se découper en méthodes nommées. Si un outil est vendu comme de l'IA mais que personne ne peut vous dire la tâche, les données et la personne responsable de vérifier le résultat, traitez d'abord l'étiquette comme du marketing.
-
-### Une carte du territoire
-
-Les trois termes que vous croiserez le plus souvent — IA, Machine Learning et Deep Learning — sont imbriqués, pas séparés. Voici un premier aperçu de leur relation.
-
-```mermaid
-graph TD
-  AI["🤖 Intelligence Artificielle"]
-  RBS["📋 Systèmes à règles"]
-  ML["📊 Machine Learning"]
-  DL["🧠 Deep Learning"]
-
-  AI --> RBS
-  AI --> ML
-  ML --> DL
-```
+- L’IA désigne une famille de systèmes, pas une machine qui pense nécessairement comme un humain.
+- Décrivez d’abord la tâche, l’entrée et la sortie pour comprendre ce qu’un outil fait vraiment.
+- Évaluez le résultat par rapport à la source et au but de la tâche, pas à son ton assuré.

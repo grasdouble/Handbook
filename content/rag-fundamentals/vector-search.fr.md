@@ -1,24 +1,36 @@
+Une personne demande : « Je n’arrive plus à me connecter depuis que j’ai changé de téléphone. » La page actuelle de récupération emploie d’autres mots, et une collection contient trop de pages pour être parcourue une par une. Cette leçon explique comment la recherche vectorielle retrouve des passages sémantiquement proches, le rôle d’un index et les cas où une recherche lexicale ou hybride convient mieux.
 
-Vous avez 40 000 morceaux de documentation, un utilisateur pose une question très simple, et la recherche par mots-clés rate encore le passage qui répond vraiment. Lire chaque morceau serait correct, mais terriblement lent. La recherche vectorielle est le premier outil que je choisirais quand la formulation change, mais que le sens reste le même.
+## De la requête aux passages candidats
 
-Un chunk, c'est simplement un petit morceau de document. L'astuce consiste à transformer chaque chunk, ainsi que la question de l'utilisateur, en embedding, c'est-à-dire une liste de nombres qui capture assez bien le sens pour comparer des textes par distance plutôt que par mots exacts. Le [guide OpenAI](https://platform.openai.com/docs/guides/embeddings) explique que les embeddings sont des vecteurs dont la distance reflète la parenté, et les [bases OpenSearch](https://docs.opensearch.org/latest/vector-search/getting-started/vector-search-basics/) montrent pourquoi cela permet de retrouver un sens proche, pas seulement des termes identiques.
+Un modèle d’embedding convertit la question et les morceaux de document en vecteurs. Une métrique de similarité classe ensuite les vecteurs candidats selon leur distance ou leur direction. Cela peut retrouver « récupérer son compte après avoir remplacé son téléphone » pour « j’ai perdu l’accès après avoir changé de téléphone », même sans faire correspondre chaque mot. Le [guide OpenAI sur les embeddings](https://platform.openai.com/docs/guides/embeddings) présente les représentations vectorielles, et la [présentation d’OpenSearch](https://docs.opensearch.org/latest/vector-search/getting-started/vector-search-basics/) explique leur rôle en recherche sémantique.
 
-Une fois les vecteurs prêts, il faut encore un moyen rapide de les parcourir. C'est le rôle d'un index, une structure de données conçue pour trouver les vecteurs les plus proches sans comparer chaque élément un par un. La [documentation FAISS](https://faiss.ai/) est utile ici parce qu'elle montre le mécanisme sans détour : on construit un index, on y ajoute des vecteurs, puis on cherche les voisins les plus proches.
+Un **index** vectoriel est une structure de données qui aide à chercher dans une collection sans comparer tous les vecteurs par un simple parcours complet. Les méthodes de plus proches voisins approximatifs (ANN) échangent une part d’exactitude contre une recherche plus rapide de candidats ; les résultats restent à examiner. [FAISS](https://faiss.ai/) fournit des bibliothèques pour construire et parcourir des index vectoriels. Un index trouve des candidats ; il ne décide pas si une politique fait autorité ni si la réponse est sûre.
 
 ```mermaid
 flowchart LR
-    A[Texte de la requête] --> B[Embedding de la requête]
-    B --> C[Recherche dans l'index ANN]
-    C --> D[Score de similarité cosinus]
-    D --> E[Candidats top-k]
-    E --> F[Filtre de métadonnées optionnel]
-    F --> G[Résultats classés]
+    A[Question text] --> B[Embed query]
+    B --> C[Apply access and date filters]
+    C --> D[Search allowed vectors with chosen metric]
+    D --> E[Rank nearest passages]
+    E --> F[Inspect source and provenance]
+    F --> G[Grounded answer or human review]
 ```
+Ce schéma montre une requête de l’embedding à la vérification des preuves ; les filtres doivent limiter les passages que la personne a le droit de récupérer.
 
-C'est le pipeline que je garde en tête : on transforme d'abord la question en vecteur, l'index ANN réduit l'espace de recherche, puis on décide quels quelques candidats méritent vraiment de remonter. Le filtre de métadonnées est optionnel sur le papier, mais dans un vrai produit je traite le tenant, la langue ou la version du document comme une partie de la qualité de retrieval, pas comme un bonus.
+Les systèmes peuvent appliquer les filtres et les optimisations ANN dans différents ordres, mais le périmètre d’accès doit faire partie de la récupération, et non être une option ajoutée après coup. Pour l’assistant de connexion interne, limitez la recherche aux pages d’aide actuelles et autorisées avant de transmettre des candidats au modèle. Gardez le ticket synthétique en lecture seule et demandez à une personne de confirmer les changements importants au compte.
 
-C'est souvent à ce moment-là que les débutants se dispersent, et je garderais volontairement l'installation la plus simple possible. Si vous apprenez l'étape de recherche dans un système RAG, pour retrieval-augmented generation, vous apprenez la partie qui va chercher des passages sources avant que le modèle réponde. Un index FAISS local apprend généralement plus qu'une plateforme complète, parce que vous pouvez inspecter les résultats et voir quand le vrai problème vient d'un mauvais découpage ou de métadonnées absentes, c'est-à-dire des repères comme le titre, la source ou la date.
+## La recherche vectorielle n’est pas tout le RAG
 
-La recherche vectorielle a aussi ses limites, et les débutants gagnent à l'entendre tôt. Elle retrouve des passages qui paraissent proches sur le plan sémantique, mais elle ne vérifie pas qu'un passage est vrai, à jour ou complet. Si vous avez ensuite besoin d'un service managé autour de la même idée, les [docs Pinecone](https://docs.pinecone.io/guides/search/semantic-search) montrent le même principe avec des index de vecteurs denses, mais la partie difficile reste en amont, dans la qualité des chunks, les métadonnées et l'évaluation.
+La génération augmentée par récupération (RAG) utilise la recherche pour sélectionner des passages avant que le modèle rédige une réponse. Les limites des chunks, les dates, les étiquettes de source et les permissions influencent les résultats. Un passage sémantiquement proche peut tout de même être périmé, incomplet ou concerner le changement d’un numéro dans l’annuaire plutôt que la récupération d’un accès. Conservez la provenance et vérifiez que le texte récupéré étaye réellement la réponse. Sinon, l’assistant devrait demander une précision ou dire que les documents disponibles ne répondent pas.
 
-Ma règle de décision est simple : choisissez la recherche vectorielle quand les utilisateurs posent la même question de plusieurs façons, et gardez une recherche par mots-clés quand la formulation reste stable et que le corpus est assez petit pour être inspecté à la main.
+## Quand préférer la recherche lexicale
+
+La recherche vectorielle est utile lorsque la formulation change mais que l’intention reste proche. Pour des identifiants de ticket exacts (`SUP-2048`), des codes de politique, des citations ou des chaînes de version, la recherche lexicale peut être plus fiable parce que le terme littéral compte. Une recherche hybride peut combiner correspondances exactes et candidats sémantiques. Pour une petite collection stable, une recherche simple par mots-clés peut suffire et être plus facile à examiner ; choisissez un index vectoriel si retrouver les paraphrases répond à un vrai besoin, pas simplement parce que le corpus contient du texte.
+
+Testez un ensemble représentatif : paraphrases, identifiants exacts et demandes ambiguës. Vérifiez que la source datée attendue apparaît et que les pages restreintes ou périmées restent exclues. La similarité classe les candidats ; elle n’établit ni vérité, ni permission, ni exhaustivité.
+
+## À retenir
+
+- La recherche vectorielle classe les passages par similarité ; un index aide à trouver les candidats efficacement.
+- Appliquez les filtres d’accès et d’actualité pendant la récupération, puis vérifiez la provenance.
+- Utilisez la recherche lexicale pour les termes exacts et envisagez l’hybride lorsque les deux types de correspondance comptent.

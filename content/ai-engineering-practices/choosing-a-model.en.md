@@ -1,18 +1,25 @@
+Choose a model by testing whether it meets one support task’s quality bar, not by guessing which name is “best.” In this lesson, an internal assistant drafts a sign-in reply from a dated guide and a synthetic, read-only ticket; a staff member reviews the draft and confirms any consequential change.
 
-You open a model catalog, and the names feel like cereal boxes: mini, turbo, instruct, 70B, Sonnet, latest. The trap is thinking there must be one best model. I would not hunt for “best.” I would pick the cheapest model that is still good enough for the job, because model choice is always a trade between quality, latency, and price.
+## Define the task before comparing models
 
-A model is the system that turns your prompt, meaning your instruction, into an answer. Provider comparison tables keep showing the same pattern: smaller models are usually faster and cheaper, while larger ones are better for harder reasoning tasks, so [Anthropic overview](https://docs.anthropic.com/en/docs/about-claude/models/overview) is a useful reality check when the naming gets confusing.
+Make the task narrow enough to score. For example: identify the relevant passage in the fictional “Sign-in recovery guide, 2026-10-01,” summarize it in plain language, cite the guide revision, and say when the ticket lacks enough information. The assistant does not reset credentials or change account settings. Use a small, representative set of synthetic tickets, including a routine question, an ambiguous request, a missing-source case, and an outdated-document case. Replace names, emails, tokens, and account identifiers with invented values.
 
-That still leaves a practical problem: where do you compare options without getting lost? If you are exploring open-weight models, [Hugging Face Models](https://huggingface.co/models) helps you filter by task, size, and license. If you want to run one locally, meaning on your own machine, [Ollama](https://ollama.com/) gives you a simple way to pull and serve supported models.
+Write acceptance criteria before running comparisons. A useful rubric can check whether the draft matches the cited passage, avoids unsupported steps, flags uncertainty, and stays within the requested format. Ask a reviewer to label important errors rather than relying on a single aggregate score. This establishes what “good enough” means for this product instead of borrowing a public leaderboard as a product requirement.
 
-When beginners ask me where to start, I use three questions, and I would answer them in this order.
+## Compare trade-offs with evidence
 
-First, what does the task really need? Classification, extraction, simple rewriting, and short summaries often work on cheaper models. Multi-step planning, messy instructions, or long reasoning usually need a stronger one. If the task looks simple, I would start small and force the model to prove it deserves an upgrade.
+Run candidate models on the same fixtures with the same prompt and retrieved passages. Record task quality, output consistency, response delay, and price using provider information and your own controlled observations; do not assume one model is always faster or cheaper for every workload. The [OpenAI latency guide](https://platform.openai.com/docs/guides/latency-optimization) suggests factors to measure, not a prediction for your workload. Consider how costly an incorrect draft would be. A low-risk wording preference may tolerate a less capable candidate; an answer that could mislead staff about account recovery needs a stronger review bar and a human decision.
 
-Second, how expensive is a mistake? If the worst outcome is an awkward sentence, I am comfortable testing a small model first. If an error could affect money, legal meaning, safety, or trust, I would pay for more headroom sooner. This is the part beginners underestimate: model risk is a product decision, not only a technical one.
+Public model catalogs can help create a shortlist: [Anthropic’s model overview](https://docs.anthropic.com/en/docs/about-claude/models/overview) explains its model families, and [Hugging Face Models](https://huggingface.co/models) lets you explore open-weight options and licenses. These pages do not determine whether a candidate fits your task. The [OpenAI evaluation guide](https://platform.openai.com/docs/guides/evals) is a useful reference for evaluating model outputs against explicit criteria; keep your own examples representative of the intended workflow.
 
-Third, how long can the user wait? Latency means response delay. The [OpenAI latency guide](https://platform.openai.com/docs/guides/latency-optimization) explains why smaller models usually respond faster and why output length matters too. In a chat assistant, a few extra seconds may be acceptable. In autocomplete or a tightly repeated workflow, one second can feel huge.
+## Make a reversible choice
 
-Once you know the task, the risk, and the patience budget, one last problem remains: benchmark scores still do not tell you whether your prompts will work. That is why I would build a tiny eval set first. The [OpenAI evals guide](https://platform.openai.com/docs/guides/evals) recommends testing models against representative inputs, and that is the habit I trust most. Five to ten realistic examples from your own use case beat a flashy public leaderboard every time.
+Pick the least costly candidate that passes your quality and review requirements in the comparison you actually ran. Keep the chosen model and prompt version visible in internal diagnostics, without retaining ticket text. If no candidate passes, narrow the task, improve retrieval, or route more cases to staff instead of quietly lowering the bar. Re-run the same fixtures when the model, prompt, or source-selection logic changes, and inspect failures before rollout.
 
-My rule of thumb is simple: start with the smallest model that passes your evals, then move up only when you can name the failure clearly. What next: once you can state your quality bar and your maximum acceptable delay in one sentence, move to data privacy, because the next model decision is really about what data you can send and where it is processed.
+This lesson concerns model capability and task fit. Where inference runs—through a hosted API or on infrastructure you operate—is a separate decision involving data policy and operational ownership. Do not treat the model choice as permission to send real ticket data to a service; redact by design and verify your organization’s approved data path first.
+
+## Key takeaways
+
+- Define a task and review bar before comparing model names.
+- Compare candidates on the same synthetic examples and record trade-offs.
+- Keep model selection separate from where the model is hosted.

@@ -1,41 +1,25 @@
+Aidez un assistant support interne à renvoyer un petit ensemble utile de documents de connexion datés, au lieu de noyer sa réponse sous des passages hors sujet. Cette leçon définit la précision@k du retrieval, explique son dénominateur et montre comment améliorer le classement sans confondre pertinence et fidélité de la réponse.
 
-Ton retriever ne rate plus la bonne réponse, mais il traîne maintenant six chunks hors sujet dans chaque prompt. Le passage utile se retrouve noyé sous des notes périmées, du boilerplate de politique et des doublons. Le modèle répond depuis le mauvais paragraphe, puis on accuse la génération alors que l'échec vient du retrieval.
+## Définir la précision à un seuil
 
-Dès que le rappel n'est plus catastrophique, la précision décide si ton SLA tient en production. Je m'intéresse à la précision parce qu'un contexte hors sujet n'est jamais neutre. Il ajoute de la latence, gonfle le coût et donne au modèle plus d'occasions d'assembler un mensonge crédible.
+La précision@k du retrieval est le nombre de résultats pertinents parmi les *k* premiers divisé par *k*, lorsque la liste contient *k* éléments. Si les cinq premiers contiennent deux passages pertinents pour un ticket synthétique sur les délais de connexion SSO, précision@5 = 2/5 = 0,40. Le dénominateur est le nombre de positions renvoyées, pas le nombre de passages pertinents dans le corpus. Si moins de *k* résultats sont renvoyés, indiquez comment l’évaluation traite les positions non remplies et appliquez la même règle partout.
 
-Je mesurerais ça exactement comme la [métrique Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_precision/) la définit : est-ce que le retriever place les chunks pertinents au-dessus des chunks inutiles. Si ce score est faible, augmenter `k` n'est pas une précaution. C'est de l'injection de bruit.
+Choisissez l’unité jugée avant le calcul : chunks, documents ou autre élément défini. Annotez la pertinence par rapport au ticket et à la question support applicable, et pas seulement selon la présence du mot « connexion ». Indiquez le seuil et calculez la moyenne par requête lorsque vous comparez des questions variées. Ne confondez pas une métrique sensible à l’ordre, comme la [context precision de Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_precision/), avec la précision@k simple : son calcul tient aussi compte de l’ordre des éléments pertinents.
 
-La première correction consiste à réduire l'ensemble candidat avant même que la similarité entre en jeu. Les [filtres Pinecone](https://docs.pinecone.io/guides/search/filter-by-metadata) le montrent bien : les filtres de métadonnées permettent de contraindre la recherche au bon tenant, à la bonne langue ou au bon type de document au moment de la requête. Si tu sautes cette étape, une seule tranche sale du corpus contamine toutes les métriques derrière.
+## Améliorer la liste de candidats
 
-Quand le corpus mélange termes exacts et langage flou, un retrieval dense seul est trop permissif. La [recherche hybride](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) combine recherche plein texte et recherche vectorielle dans une seule requête, puis fusionne les résultats avec reciprocal rank fusion. C'est le choix par défaut que je ferais en production, parce que la recherche par mots-clés et la recherche sémantique échouent différemment, et que la précision monte quand on laisse les deux se confronter.
+Commencez par limiter le retrieval aux documents que la personne a le droit de consulter, à la bonne langue et aux types de documents utiles. La documentation des [filtres de métadonnées Pinecone](https://docs.pinecone.io/guides/search/filter-by-metadata) explique comment réduire l’ensemble recherché au moment de la requête. Un filtre évite la concurrence de contenus sans rapport, mais ne prouve pas à lui seul que les passages restants sont pertinents ou actuels.
 
-Même avec ça, la première passe reste souvent trop lâche pour un générateur qui ne voit qu'une poignée de chunks. Le [semantic ranker](https://learn.microsoft.com/en-us/azure/search/semantic-search-overview) ajoute une seconde étape de reranking sur un premier ensemble de résultats. C'est exactement là que je veux dépenser un modèle de pertinence coûteux : après le retrieval bon marché, avant la construction du prompt, sur une shortlist bornée.
+Lorsque le personnel emploie des codes d’erreur ou termes produit exacts qui diffèrent des guides, combinez retrieval lexical et sémantique. La [recherche hybride Azure](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) fusionne les résultats plein texte et vectoriels par reciprocal rank fusion. Reclassez ensuite une shortlist bornée si l’évaluation montre que cela place les passages datés pertinents avant les distracteurs ; le [semantic ranker Azure](https://learn.microsoft.com/en-us/azure/search/semantic-search-overview) décrit ce schéma en seconde étape. Éliminez les chunks qui se chevauchent et assurez-vous que le résultat pointe vers le passage source, pas seulement vers un score ou un résumé généré.
 
-Il te faut aussi une observabilité alignée sur le vrai mode d'échec. La [triade TruLens](https://www.trulens.org/getting_started/core_concepts/rag_triad/) sépare la pertinence du contexte de la groundedness, et c'est la seule manière saine de diagnostiquer un système qui « hallucine » parce que le retrieval lui a servi du bruit. Si la pertinence du contexte chute sur une langue ou une famille de documents, je veux l'alerte avant les utilisateurs.
+## Examiner les erreurs avant d’élargir le contexte
 
-Avant de toucher aux templates de prompt, je veux que le contrat de retrieval ressemble à ça :
+Analysez les faux positifs et faux négatifs par type de requête, langue et âge du document. Si un guide périmé passe régulièrement avant le guide approuvé actuel, examinez les métadonnées de version et les annotations de classement. Si le passage pertinent n’entre jamais dans l’ensemble de candidats, le problème relève d’abord du rappel ; augmenter la taille du contexte final risque seulement d’ajouter du bruit. La [triade RAG TruLens](https://www.trulens.org/getting_started/core_concepts/rag_triad/) distingue la pertinence du contexte de la groundedness, ce qui aide à séparer une liste de résultats faible d’une réponse qui ignore des preuves utiles.
 
-```yaml
-retrieval_contract:
-  pre_filters:
-    - tenant_id
-    - language
-    - document_type
-  first_pass:
-    - hybrid_search_top_50
-  second_pass:
-    - semantic_rerank_top_8
-  guards:
-    - deduplicate_chunks
-    - drop_low_score_matches
-observability:
-  slice_metrics:
-    - by_query_family
-    - by_language
-    - by_source
-  weekly_review:
-    - inspect_top_10
-    - inspect_rejected_chunks
-```
+La précision est une propriété du retrieval, pas la preuve que les affirmations générées sont étayées. Après la recherche, vérifiez la fidélité à partir des passages exacts montrés au modèle. Gardez l’assistant en lecture seule : il peut présenter un guide approuvé, tandis qu’une personne autorisée confirme tout changement important de compte. Définissez les cibles avec des requêtes annotées représentatives plutôt que de considérer le seuil d’un exemple comme universel.
 
-Ma règle est brutale : n'élargis pas le contexte tant que la précision top-5 n'est pas au-dessus de 0.7 sur tes familles de requêtes critiques et stable par tranche de corpus. Si filtres, recherche hybride et reranking ne passent toujours pas ce seuil, le problème vient de l'index ou des labels, pas du générateur.
+## À retenir
+
+- La précision@k divise les résultats pertinents renvoyés par les k positions ; le rappel a un autre dénominateur.
+- Filtrez, recherchez et reclassez selon la bonne source et sa version ; n’élargissez pas le contexte pour masquer un classement faible.
+- Évaluez la fidélité de la réponse séparément de la pertinence du retrieval.

@@ -1,40 +1,39 @@
+Use this lesson to distinguish the system boundary from the architecture inside one application. The example is an internal sign-in support assistant: it reads a dated product guide and a synthetic, read-only ticket, drafts a response, and leaves consequential changes to a human.
 
-Your first outage will not come from the model. It will come from the moment retrieval slows down, one tool runner stalls, and 10,000 concurrent users pile onto the same path. That is the point where architecture stops being a slide and starts being an SLA.
+## Draw both boundaries
 
-Treat the model as one dependency, not the application. Microsoft's [agent architecture](https://learn.microsoft.com/en-us/agents/architecture/components-of-agent-architecture) separates client, storage, orchestrator, model, and tools for a reason. I would still keep conversation state outside the orchestrator. Stateless workers autoscale better, fail cleaner, and are far less annoying to debug at 3 a.m.
+System architecture describes how the product fits among people and external dependencies: staff, identity and access controls, approved documentation, a model provider or local model service, and the existing process for resolving tickets. It makes data ownership, trust boundaries, and failure responsibilities visible. Application architecture describes the components within your product: request handling, retrieval, model adaptation, output validation, and the review interface. A system diagram that names only internal services misses policy and ownership; an application diagram that hides internal components cannot guide implementation.
 
-There are four boxes I want to see drawn separately. First, an ingress layer that authenticates, rate-limits, and tags requests. Second, an orchestration layer that builds context and decides which capabilities may run. Third, isolated tool runners with deadlines and idempotency. Anthropic's [tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) makes that boundary explicit: the application executes client tools, not the model. Fourth, a model access layer, often through [LiteLLM](https://docs.litellm.ai/) or another gateway, so routing and failover are not hardcoded into product flows. If you self-host, [vLLM](https://docs.vllm.ai/) belongs in the serving layer, not in orchestration code.
+For the support assistant, keep the ticket connector read-only and use a synthetic fixture such as `TKT-SYN-014`. A fictional guide titled “Sign-in recovery guide, 2026-10-01” makes source freshness testable without involving customer records. Redact names, email addresses, authentication tokens, and account identifiers before constructing model context. The application—not the model—enforces staff authorization and decides what can be shown.
 
-If your diagram cannot show the hot path in 10 seconds, it is too vague. This is the minimum production path I want on the wall.
+## Trace a request across the system
+
+A small request flow is enough to expose important ownership. The model proposes text; application code validates it; staff decide whether to use it. The model has no credential-reset or account-editing capability. If a staff member later needs a consequential change, they use the existing authorized workflow and confirm the exact change themselves.
 
 ```mermaid
-flowchart LR
-    client[Client] --> gateway[Gateway]
-    gateway --> orchestrator[Orchestrator]
-    orchestrator --> llm[LLM]
-    orchestrator --> tools[Tool runners]
-    orchestrator --> memory[Conversation memory]
-    orchestrator --> vectordb[Vector DB]
-    llm --> assembler[Response assembler]
-    tools --> assembler
-    memory --> assembler
-    vectordb --> assembler
-    assembler --> client
+sequenceDiagram
+    participant Staff
+    participant App as Support application
+    participant Docs as Dated product docs
+    participant Model as Model service
+    Staff->>App: Submit synthetic sign-in ticket
+    App->>Docs: Read approved guide
+    Docs-->>App: Guide text and revision date
+    App->>Model: Send redacted context for a draft
+    Model-->>App: Return draft and cited source
+    App-->>Staff: Show draft for review
+    Staff->>App: Accept or edit the reply
 ```
+Caption: The application retrieves approved context and presents a draft; staff retain the decision.
 
-Before this turns into architecture fan fiction, force a latency budget into the design. I do not want a hopeful average buried in a slide. I want an explicit budget with a reaction attached when one stage blows it.
+## Design for partial failure
 
-| Component                        | p50 target | p99 target | Action if exceeded                                                                         |
-| -------------------------------- | ---------: | ---------: | ------------------------------------------------------------------------------------------ |
-| Auth and gateway                 |     150 ms |     300 ms | Shed load, tighten rate limits, and serve cached refusals for abusive paths                |
-| Orchestrator                     |     300 ms |     700 ms | Trim prompt assembly, parallelize safe calls, and cut optional enrichment                  |
-| Retrieval / vector DB            |     600 ms |    1200 ms | Return fewer documents, switch to cached context, or bypass retrieval on low-risk queries  |
-| Tool runners                     |     400 ms |     900 ms | Enforce deadlines, fall back to partial answers, and trip circuit breakers for flaky tools |
-| Model inference                  |    2400 ms |    5000 ms | Route to a smaller fallback model or a shorter generation policy                           |
-| Response assembly and validation |     150 ms |     300 ms | Skip non-critical post-processing and return the validated minimum                         |
+Specify what each boundary does when a dependency is unavailable. If the guide cannot be retrieved, show that the assistant lacks a source and route the ticket to the documented manual process. If the model is unavailable or returns an invalid response, do not fabricate a fallback answer. Keep retries bounded and avoid resubmitting sensitive text unnecessarily. When portability is required, a gateway such as [LiteLLM](https://docs.litellm.ai/) can isolate request formats; it does not replace application authorization. Likewise, a local model changes who operates the serving infrastructure, not who owns consent or review.
 
-That budget matters because every extra hop steals time from inference and increases failure fan-out. If you really need multi-minute work, queue it and poll status; [background mode](https://platform.openai.com/docs/guides/background) exists for exactly that shape. Security boundaries also belong in the diagram, not in a cleanup ticket. If the model can influence tool parameters or consume untrusted documents, the [OWASP LLM Top 10](https://genai.owasp.org/llm-top-10/) should shape interface boundaries from day one.
+Review the diagram with product, security, and operations colleagues. Ask who may access the ticket, what leaves the application boundary, which component stores the guide revision, and who can disable drafts. These questions turn architecture into a responsibility map rather than a list of fashionable services. For further reading, Microsoft’s [agent architecture](https://learn.microsoft.com/en-us/agents/architecture/components-of-agent-architecture) and the [OWASP LLM Top 10](https://genai.owasp.org/llm-top-10/) help frame component boundaries and untrusted-input risks.
 
-I prefer architectures that degrade in layers. Lose retrieval, return a narrower answer. Lose a premium model, route low-risk traffic to a cheaper fallback. Lose a tool, keep the chat useful and explicit about the limitation. If one dependency outage takes the whole feature down, you built a chain, not a system.
+## Key takeaways
 
-My rule is blunt: once one request can fan out to more than two external systems, add deadlines, circuit breakers, and fallback paths before you ship another capability.
+- System architecture maps people, policies, and external dependencies; application architecture maps internal product components.
+- Keep the model on the draft side of the trust boundary.
+- Define a safe manual path for missing sources and unavailable dependencies.

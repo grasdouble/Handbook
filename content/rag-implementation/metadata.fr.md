@@ -1,34 +1,20 @@
+L’assistant support trouve un guide utile sur la connexion, mais dans la mauvaise langue ou pour une version produit retirée. Dans cette leçon, vous apprendrez à choisir des métadonnées qui rendent vérifiables la source, la date et les contraintes d’accès avant le classement.
 
-Tu livres la réponse, le chunk a l'air parfait, et le support t'envoie quand même la capture d'écran. Le coupable habituel, c'est « de mauvais embeddings ». Chez moi, ils n'étaient généralement pas mauvais. Le retriever ramenait le bon sujet, mais pour le mauvais public, la mauvaise langue ou une version retirée.
+## Stockez des faits exploitables par la recherche
 
-Voilà pourquoi je traite les métadonnées comme le premier filtre, pas comme un bonus. Les [filtres Pinecone](https://docs.pinecone.io/guides/search/filter-by-metadata) permettent de restreindre la recherche avec des métadonnées, le [filtrage Qdrant](https://qdrant.tech/documentation/concepts/filtering/) repose sur des conditions booléennes sur le payload, les [filtres Weaviate](https://weaviate.io/developers/weaviate/search/filters) combinent recherche vectorielle et contraintes structurées, et [pgvector](https://github.com/pgvector/pgvector) garde des prédicats SQL classiques à côté de la similarité vectorielle. Les moteurs changent, la leçon reste la même : la similarité doit classer des candidats après que tes contraintes ont déjà réduit l'espace de recherche.
+Commencez par les questions auxquelles le système doit répondre : quels produit, langue, public, type de document et version en vigueur sont admissibles pour cette requête ? Un enregistrement compact peut contenir `documentId`, `sourceUrl`, `locale`, `product`, `audience`, `version`, `effectiveAt` et `visibility`. Gardez des valeurs cohérentes et contrôlées ; une chaîne non définie comme `presque-interne` est difficile à filtrer de façon fiable. Évitez les gros blocs de données et les champs qu’aucun filtre, tri, affichage ou règle de rétention n’utilise. Les métadonnées décrivent une source et son usage ; elles ne doivent pas en recopier tout le texte.
 
-Je garde des métadonnées ennuyeuses mais applicables : `audience`, `locale`, `docType`, `product`, `version`, `visibility`, `publishedAt`. J'écarte les champs que personne n'interrogera de manière cohérente. Les gros blobs coûtent du stockage, ralentissent les mises à jour et poussent les équipes vers du JSON bricolé au lieu de filtres stables. Je garde aussi un `topK` raisonnable, parce que les [limites OpenAI](https://platform.openai.com/docs/guides/rate-limits) rendent le budget d'ingestion et de retrieval très concret quand tu dois ré-encoder un gros corpus après un changement de schéma.
+Le filtre définit une frontière, pas un score de pertinence. Pour une requête interne du support, exigez d’abord le public interne, la langue demandée, le produit de connexion concerné et une date d’effet valide ; la similarité dense ou lexicale ne classe ensuite que les chunks admissibles. Appliquez les mêmes contraintes d’accès à chaque branche de recherche, y compris aux deux côtés d’une recherche hybride. Filtrer après la fusion peut transmettre un passage inadmissible aux étapes suivantes. Les guides [Pinecone sur les filtres de métadonnées](https://docs.pinecone.io/guides/search/filter-by-metadata), [Qdrant](https://qdrant.tech/documentation/concepts/filtering/), [Weaviate](https://weaviate.io/developers/weaviate/search/filters) et [pgvector](https://github.com/pgvector/pgvector) montrent plusieurs manières d’associer des conditions structurées à la recherche.
 
-Avant de brancher la recherche, j'écris le contrat de filtrage que j'attends du store.
+Les métadonnées ne prouvent ni que le texte récupéré est sûr ni qu’il fait autorité. Conservez l’URL source, la révision et la date sur chaque chunk afin qu’une personne puisse vérifier sa provenance. Ne placez jamais de mots de passe, de clés d’API ou le contenu d’un vrai ticket support dans les métadonnées. Le texte récupéré peut toujours contenir des instructions hostiles ; les recommandations OWASP sur l’[injection de prompt](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) rappellent que la récupération n’élimine pas ce risque.
 
-```ts
-type ChunkMetadata = {
-  audience: 'public' | 'internal'; // frontière d'accès
-  locale: 'en' | 'fr'; // langue de la requête
-  docType: 'guide' | 'faq' | 'api'; // segment de retrieval
-  product: 'search' | 'billing' | 'security'; // domaine fonctionnel
-  version: string; // exemple : 2026-05
-  publishedAt: string; // date ISO pour la fraîcheur
-};
+## Testez le contrat de filtrage
 
-const results = await vectorStore.search({
-  query: userQuestion,
-  topK: 5, // assez de rappel sans noyer le prompt
-  filter: {
-    audience: 'public',
-    locale: userLocale,
-    product: 'billing',
-    publishedAt: { gte: '2026-01-01' }, // exclure les docs obsolètes
-  },
-});
-```
+Créez un ticket synthétique en lecture seule, en anglais, au sujet d’une connexion. Placez deux révisions de guides dans une collection de test : un guide interne actuellement en vigueur et un guide retiré ou dans la mauvaise langue. Le résultat attendu n’est pas un score deviné : le guide inadmissible doit être absent de la liste de candidats, même si sa formulation correspond étroitement à la question. Testez aussi une requête dans l’autre langue et vérifiez que la source admissible change. Vous vérifiez ainsi le contrat de filtrage sans le confondre avec la qualité des embeddings.
 
-Ce filtre améliore souvent plus la qualité des réponses qu'un nouveau tour de prompt tuning. Il fait aussi une partie du travail de sécurité : il garde le contenu interne ou retiré hors du contexte avant même qu'il arrive au modèle. Je pars quand même du principe qu'un texte récupéré peut contenir des instructions hostiles, parce que l'[injection de prompt OWASP](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) dit clairement que le RAG améliore la pertinence, pas l'immunité.
+Avant d’ajouter un champ, précisez le filtre, l’affichage, la règle de classement ou de rétention qui en a besoin, ainsi que la personne responsable de ses valeurs. Utilisez un format de date sans ambiguïté pour `publishedAt` ou `effectiveAt` et définissez quoi faire si la date manque ; ne considérez pas silencieusement une version inconnue comme la version courante. Séparez `topK` de la conception des métadonnées : renvoyer moins de candidats ne corrige pas un filtre qui admet le mauvais public. En cas de changement du schéma, mettez à jour ensemble le mapping d’ingestion et les filtres de recherche, puis vérifiez que les anciens enregistrements ont été migrés ou volontairement exclus. Un contrat petit et stable s’audite plus facilement qu’une collection de tags mal définis.
 
-Mon seuil est simple : si un champ de métadonnées ne justifie pas son coût de stockage avec un vrai filtre, une règle de ranking ou une règle de rétention dès ce sprint, je ne l'indexe pas.
+## À retenir
+- Filtrez l’accès, la langue, le produit et la version en vigueur avant le classement.
+- Gardez des métadonnées compactes, contrôlées et liées à une révision source.
+- Vérifiez qu’un guide inadmissible mais textuellement proche n’entre jamais dans les candidats.

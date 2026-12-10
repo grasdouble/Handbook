@@ -1,48 +1,33 @@
+We have seen that an assistant can summarize a support ticket. Now let’s follow that same task to distinguish three often-confused terms: **artificial intelligence (AI)**, **machine learning**, and **deep learning**. They are not three synonyms; they fit inside one another as increasingly specific categories.
 
-You hear "AI" in a sales demo, "machine learning" in a tutorial, and "deep learning" in anything that sounds expensive. If those words feel like three stickers slapped on the same box, the confusion is not your fault. I would fix it with one image: nested toolboxes.
+## A hierarchy, not three equivalent labels
 
-### Start With The Biggest Box
+AI is the broadest term: it describes systems designed to do tasks such as classify, predict, or generate content. **Machine learning (ML)** is a part of AI in which a system adjusts its behavior from examples rather than relying only on hand-written rules. **Deep learning (DL)** is a part of machine learning that uses neural networks with multiple layers of computation.
 
-Artificial intelligence, or **AI**, is the broad category. NIST describes AI as systems built to carry out tasks that usually call for human intelligence, which is intentionally wide because it covers many ways of building those systems, not one magic recipe ([NIST](https://www.nist.gov/artificial-intelligence)). So when someone says "this product uses AI," you still do not know how it works. You only know it is trying to perceive, predict, recommend, or decide.
+The relationship can be summarized like this:
 
-That vagueness creates the next problem: if AI is the big box, which tool inside it are people usually talking about?
+- **AI**: the broad family of methods;
+- **machine learning**: patterns learned from data;
+- **deep learning**: patterns learned through multi-layer neural networks.
 
-```mermaid
-graph TD
-  AI["🤖 Artificial Intelligence"]
-  RBS["📋 Rule-based systems"]
-  ML["📊 Machine Learning\n(learns from data)"]
-  DL["🧠 Deep Learning\n(neural networks)"]
+Every deep-learning system is machine learning, and every machine-learning system is AI. The reverse is not true: a rule-based system can be AI without learning from examples, and a machine-learning method is not necessarily deep learning.
 
-  AI --> RBS
-  AI --> ML
-  ML --> DL
-```
+## Apply the categories to the ticket
 
-### Machine Learning Is The Workhorse
+Imagine three ways to help the support team. A rule-based system might look for “new password is rejected” and fill in a summary template. It works well when the expected wording appears, but it may miss an unusual sentence. It is an automated solution, and AI in the broad sense also includes rule-based approaches.
 
-**Machine learning**, or **ML**, is the part of AI where a system improves from data instead of following only hand-written rules. Stanford HAI also places **deep learning** inside ML as the branch built from multi-layer neural networks, which is the nesting most beginners need to keep in mind ([Stanford HAI](https://hai.stanford.edu/policy/brief-definitions-of-key-terms-in-ai)). A **model** is the mathematical system doing the task, and **training** is the adjustment process that makes that model better.
+A machine-learning system might learn to classify tickets from examples that were already labeled “sign-in problem,” “order,” or “billing.” By seeing many examples, it learns patterns that help assign a category to a new ticket. People still need to choose the examples, define the categories, and check for errors.
 
-The analogy I would keep is cooking. Classic software is a recipe you write line by line. ML is showing the machine many finished dishes with labels like "spam" and "not spam" until it starts recognizing the pattern for itself. That is powerful, but it also means the result is often harder to explain in plain human rules.
+A deep-learning system can learn richer representations of text through connected layers of computation. A large language model that writes a ticket summary belongs to this branch. That does not mean every part of the product is a neural network: ordinary instructions and rules can still guide the model, for example by requesting a particular format.
 
-Here is the comparison I wish people gave earlier, because the nesting only really clicks once you compare what each layer is doing.
+## Why the distinction is useful
 
-|               | AI (broad)                                                     | Machine Learning                                       | Deep Learning                                                |
-| ------------- | -------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------ |
-| Definition    | Umbrella for systems that simulate parts of human intelligence | Subset of AI that learns patterns from data            | Subset of ML that uses multi-layer neural networks           |
-| How it learns | Rules, search, optimization, or learning from data             | Statistical patterns learned from examples             | Layered representations learned directly from large datasets |
-| Data needed   | Varies from almost none to huge amounts                        | Usually moderate to large datasets                     | Usually large datasets                                       |
-| Example       | Chess engine or route planner                                  | Spam filter or churn predictor                         | Image recognition or speech transcription                    |
-| Limitation    | The label is too broad to explain the method                   | Often needs careful feature engineering and clean data | Compute-heavy and harder to interpret                        |
+These terms help us ask more precise questions. “It uses AI” tells us very little. “The system classifies tickets from examples” tells us that the data and categories matter. “A deep-learning model writes the summary” tells us more about the method, but still does not guarantee that the output is accurate.
 
-### Deep Learning Is What You Reach For When The Input Is Messy
+For our ticket, the right method depends on the need. If the team only wants to sort a few stable categories, a simple solution may be enough. If it wants flexible summaries of varied wording, a language-trained model may help, but the summary still needs checking. The most complex method is not automatically the best one.
 
-**Deep learning**, or **DL**, is still machine learning, but it uses **neural networks**, meaning layers of connected math operations that pass signals forward. A **layer** is one stage of processing. Early layers may catch simple patterns, and later ones combine them into richer ones. That is why deep learning became such a strong fit for inputs like images, speech, and text, and why the field is closely tied to large datasets and heavy compute budgets ([Nature](https://www.nature.com/articles/nature14539)).
+## Key takeaways
 
-This is also where I take a clear stance: I would not start with deep learning unless the problem truly needs it. If a smaller dataset and a simpler model can do the job, I would choose that first every time.
-
-### Why The Term Took Over
-
-The phrase became impossible to ignore after AlexNet showed in 2012 that a deep convolutional neural network trained on GPUs could beat previous ImageNet results by a large margin ([AlexNet](https://papers.nips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf)). You do not need to memorize the paper. The useful takeaway is that better hardware, more data, and better training tricks finally lined up, so deep learning stopped being a niche research idea and became the default answer for many perception tasks.
-
-If you want the next piece to click, read a guide on generative AI or LLMs, because that is where deep learning stops feeling abstract. My rule is simple: say **AI** for the big category, **machine learning** when the system learns from data, and **deep learning** only when neural networks are doing the heavy lifting.
+- AI is the broad category; machine learning is a subset of AI, and deep learning is a subset of machine learning.
+- Rules, learning from examples, and neural networks are different approaches.
+- Choose and evaluate a method for the task: here, producing a faithful ticket summary.

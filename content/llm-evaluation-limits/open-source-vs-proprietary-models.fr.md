@@ -1,39 +1,25 @@
+Choisir un modèle pour un assistant de support revient aussi à choisir où vont les tickets, qui maintient le service et ce que vous pourrez modifier ensuite. Dans l’IA, le mot « ouvert » recouvre plusieurs réalités ; fondez votre décision sur des droits et des responsabilités concrets, pas sur une étiquette.
 
-En général, vous n’êtes pas en train de choisir une philosophie. Vous choisissez qui reçoit vos données, qui envoie la facture, et qui peut vous compliquer la vie si le setup change le mois prochain. C’est pour cela que les débutants bloquent ici. Les mots paraissent abstraits, mais la vraie décision porte sur le contrôle, la vitesse et le risque.
+## Les poids ouverts ne signifient pas automatiquement open source
 
-## Le premier problème : « open-source » est flou en IA
+Dans le logiciel traditionnel, **open source** a un sens défini. La [définition de l’Open Source Initiative](https://opensource.org/osd) inclut l’accès au code source et les droits de modification, de redistribution et de partage des logiciels dérivés. Un modèle de langage possède aussi des **poids** appris, c’est-à-dire des paramètres numériques qui encodent des régularités acquises pendant l’entraînement. Télécharger ces poids permet d’exécuter le modèle soi-même, mais ne fournit pas automatiquement les données d’entraînement, la recette complète d’entraînement ni les mêmes droits de modification et de redistribution.
 
-Si vous venez du logiciel, « open-source » a un sens strict. La définition de l’[OSI](https://opensource.org/osd) exige l’accès au code source, le droit de redistribution, et la possibilité de modifier puis partager une version dérivée. En IA, cela se complique, parce qu’un modèle utile n’est pas seulement du code. Il y a aussi les données d’entraînement et les **poids du modèle**, c’est-à-dire les nombres appris pendant l’entraînement.
+C’est pourquoi **open-weight** est souvent plus précis. Par exemple, [l’annonce de Llama 3.1 par Meta](https://ai.meta.com/blog/meta-llama-3-1/) propose une famille de modèles téléchargeable ; vérifiez sa licence et ses conditions pour l’usage envisagé au lieu de supposer que le téléchargement garantit les droits open source de l’OSI. Une licence peut limiter l’usage commercial, la redistribution ou les modèles dérivés.
 
-C’est pour cela que je préfère souvent l’expression **open-weight**. En pratique, la plupart des équipes se posent d’abord une question plus concrète : est-ce qu’on peut télécharger les poids et exécuter le modèle soi-même ? Si oui, on récupère déjà du contrôle opérationnel, même si toute la recette d’entraînement n’est pas publique.
+## Comparer les véritables frontières opérationnelles
 
-## Pourquoi je commencerais par une API propriétaire
+Si l’assistant traite des tickets sensibles, une API hébergée envoie les prompts au service du fournisseur. C’est souvent le moyen le plus rapide de créer un prototype : des fournisseurs comme [OpenAI](https://platform.openai.com/docs/models) et [Anthropic](https://docs.anthropic.com/en/docs/about-claude/models/overview) gèrent le matériel d’inférence ; vous intégrez l’endpoint et payez selon leurs [tarifs](https://platform.openai.com/docs/pricing). Vérifiez la conservation, la journalisation, la région et l’utilisation des données propres au service ; le [guide des contrôles de données d’OpenAI](https://platform.openai.com/docs/guides/your-data) montre pourquoi ces détails comptent. Les conditions varient selon le produit et le compte.
 
-Une **API** est un service distant que votre application appelle via le réseau au lieu d’exécuter le modèle sur votre propre machine. Des services hébergés comme [modèles OpenAI](https://platform.openai.com/docs/models) et [modèles Claude](https://docs.anthropic.com/en/docs/about-claude/models/overview) enlèvent le problème le plus dur au début : vous n’avez pas besoin d’un GPU, c’est-à-dire la puce spécialisée qu’on utilise souvent pour faire tourner efficacement les LLMs modernes.
+Avec des poids ouverts, vous pouvez exécuter l’inférence dans une infrastructure sous votre contrôle, figer une version du modèle et décider où stocker les requêtes et les logs. Cela peut faciliter la confidentialité et la reproductibilité, mais ne rend pas automatiquement le système sécurisé ou privé. Votre équipe prend en charge les accès, les mises à jour, la supervision, le matériel, la disponibilité et l’évaluation de la qualité. Un modèle téléchargé peut également avoir des restrictions de licence.
 
-Ils rendent aussi le coût plus facile à comprendre au départ. En général, vous payez au **token**, c’est-à-dire en petits morceaux de texte, comme le montre [tarifs OpenAI](https://platform.openai.com/docs/pricing). Pour un prototype, c’est généralement le choix que je ferais. On apprend plus vite avec une clé API qu’avec des pilotes, des limites de mémoire, et des déploiements qui coincent.
+Comparez le coût total, pas seulement la facture API au prix de « poids gratuits ». Un service hébergé demande peu de mise en place et sa facture évolue avec le volume. L’auto-hébergement ajoute le matériel ou la capacité cloud, l’ingénierie, la maintenance et le coût des ressources inutilisées ; il peut devenir intéressant si le volume reste élevé ou si le contrôle est impératif. Comparez les deux options sur les mêmes tickets et tenez compte de la latence, de la reprise après échec et de la charge de revue.
 
-## Quand je passerais à des modèles open-weight
+## Choisir selon un besoin précis
 
-Cette commodité cesse de sembler bon marché quand le projet devient réel. Même avec de bonnes politiques fournisseur, vos prompts passent toujours par les serveurs de quelqu’un d’autre. OpenAI indique que les données API ne servent pas à entraîner les modèles par défaut, mais que du contenu client peut tout de même apparaître dans les journaux de surveillance des abus et être conservé jusqu’à 30 jours, sauf si vous avez accès à des contrôles plus stricts dans le [guide data](https://platform.openai.com/docs/guides/your-data).
+Commencez par une API hébergée lorsque la rapidité et un service géré priment et que les conditions de données conviennent. Envisagez des poids ouverts si vous pouvez nommer un besoin — comme un déploiement privé approuvé, une version figée ou un coût avantageux à volume soutenu — et financer son exploitation. Avant d’adopter un modèle, vérifiez sa licence, le périmètre des données et la qualité sur vos propres cas. « Open source » et « propriétaire » ne remplacent pas cette vérification.
 
-C’est là que les modèles open-weight deviennent intéressants. Meta indique que [Llama 3.1](https://ai.meta.com/blog/meta-llama-3-1/) est téléchargeable et rapporte des performances compétitives face à des modèles fermés de premier plan sur de nombreuses évaluations. Si votre équipe se soucie de la confidentialité, de la reproductibilité, ou du fait de garder exactement la même version du modèle pendant des mois, ce contrôle finit par peser plus lourd que la commodité.
+## À retenir
 
-Il faut quand même dire la partie moins glamour : open-weight ne veut ni dire gratuit, ni dire simple. Il faut encore assez de matériel, assez de temps d’ingénierie, et assez de patience pour surveiller la qualité. Je n’auto-hébergerais pas juste pour me sentir indépendant. Je le ferais seulement quand les contraintes de confidentialité, le besoin de répétabilité, ou une facture API qui grossit rendent ce travail supplémentaire moins coûteux que la dépendance.
-
-Voici la comparaison rapide que j'utiliserais vraiment avant de trancher :
-
-| Dimension                        | Modèle open-weight                                                                 | API propriétaire                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Effort de départ                 | Il me faut du matériel, du serving et de la supervision dès le début               | J'ai un endpoint, une clé API et un prototype très vite                                          |
-| Structure des coûts              | Coût d'infrastructure plus fixe, intéressant si le volume reste élevé              | Coût d'entrée faible, mais la facture grimpe avec chaque prompt et réponse                       |
-| Périmètre de confidentialité     | Les prompts, les logs et le trafic modèle peuvent rester chez moi                  | Je dépends des règles de conservation, de journalisation et de région du fournisseur             |
-| Contrôle du modèle               | Je peux figer une version, régler l'inférence, et parfois fine-tuner en profondeur | J'ai peu de leviers et je subis les changements côté fournisseur                                 |
-| Options de déploiement           | Cloud, on-premise, voire hors ligne si le matériel tient                           | L'accès Internet et la disponibilité du fournisseur font partie du contrat                       |
-| Charge de maintenance            | Mon équipe porte l'uptime, les patchs, les régressions et les évaluations          | Le fournisseur héberge le modèle, mais je garde les bugs d'intégration et la qualité des prompts |
-| Niveau de performance accessible | Cela varie beaucoup selon le modèle choisi et le budget infra                      | C'est le chemin le plus simple vers des modèles de pointe                                        |
-| Je le choisis quand              | La confidentialité, la répétabilité ou un gros volume priment sur la commodité     | La vitesse, la simplicité et l'apprentissage rapide priment sur le contrôle                      |
-
-## Ma règle
-
-Mon choix par défaut est simple : pour apprendre, faire des démos, et sortir la première version d'un produit, commencez par une API propriétaire. Ne basculez que si l'une de ces trois conditions devient vraie : vos données ne doivent pas sortir de votre périmètre, vous devez figer une version précise du modèle pour obtenir un comportement reproductible, ou votre usage mensuel devient assez élevé pour que louer du matériel soit plus logique que payer au token. Si vous ne savez pas encore nommer ce seuil, restez hébergé pour l'instant.
+- Des poids téléchargeables ne sont ni le code source, ni les données d’entraînement, ni une garantie de droits open source selon l’OSI.
+- Une API hébergée réduit l’exploitation ; l’auto-hébergement donne plus de contrôle, mais transfère la maintenance et la sécurité à votre équipe.
+- Décidez selon la licence, le périmètre des données, le coût total et la qualité mesurée pour votre tâche.

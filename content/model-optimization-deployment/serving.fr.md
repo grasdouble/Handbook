@@ -1,58 +1,31 @@
+Un assistant interne de support reçoit un ticket de connexion synthétique en lecture seule et une documentation produit datée, puis renvoie un brouillon de résumé à faire relire. Le calcul effectué par le modèle est l'inférence ; exploiter cette capacité comme un produit fiable est le serving. Cette leçon clarifie la frontière entre les deux.
 
-La démo marche sur ton laptop, puis la production pose les questions qui gâchent un vendredi après-midi : comment redémarrer proprement, empêcher des pods cassés de reprendre du trafic, éviter qu'un seul client brûle tout le budget GPU, et déployer une nouvelle version du modèle sans croiser les doigts ? C'est exactement l'écart que le serving doit combler, et c'est là qu'une bonne partie des projets LLM prometteurs cale en silence.
+## Le serving dépasse l'inférence
 
-Mon biais est volontairement ennuyeux : commence par un serveur de modèles existant avant d'inventer une architecture de plateforme. Si j'ai besoin d'un endpoint GPU avec bon débit et surface HTTP façon OpenAI, je choisis d'abord [vLLM server](https://docs.vllm.ai/en/latest/serving/online_serving.html). Si j'ai besoin d'un service local pour des machines de dev ou un petit outil interne, je prends [Ollama API](https://docs.ollama.com/openai). Si je veux un runtime léger autour de modèles GGUF, [llama.cpp](https://github.com/ggml-org/llama.cpp) reste un pari très pratique.
+L'inférence calcule une réponse à partir d'une entrée. Le serving exploite l'endpoint autour de ce calcul : il reçoit les requêtes, applique des règles d'accès et des limites d'entrée, met le travail en file, gère les timeouts, signale l'état de santé et renvoie une réponse. Il faut aussi choisir le déploiement et le versionnement afin de savoir quel modèle a traité une requête. Aucune de ces responsabilités ne rend la réponse correcte ; l'application doit présenter le résumé comme un brouillon, puis une personne confirme tout changement important de compte.
 
-Ce choix ne règle pourtant que le premier problème : obtenir une réponse HTTP. Le piège suivant, c'est de faire comme si un modèle chargé équivalait à un service sain. Les [Kubernetes probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) existent précisément parce qu'un process peut être vivant tout en étant une très mauvaise cible pour le trafic. Je borne aussi très tôt la taille des prompts et des sorties, parce que des valeurs par défaut trop généreuses sont le moyen le plus rapide d'acheter de mauvaises surprises sur la facture GPU et une latence de fin de file pénible.
-
-J'évite aussi de coupler trop tôt le serving et la logique applicative. Une fine couche autour d'un serveur existant suffit généralement pour la première version, et les serveurs qui suivent la [Models API](https://platform.openai.com/docs/api-reference/models/list) me permettent de commencer par un health check peu coûteux avant d'ajouter une vraie sonde de génération. C'est beaucoup moins sexy que de construire d'entrée de jeu un gateway custom, un routeur, un registre de prompts et une couche de failover multi-modèles, mais c'est la voie que je choisirais tant que le trafic ne me prouve pas le contraire.
-
-Je commence en général par le plus petit check qui prouve que le process répond vite et que mon wrapper peut basculer sans drame. Quand je dessine le chemin du trafic, je veux que le scénario de panne soit aussi lisible que le scénario nominal.
+Commencez par un serveur de modèles adapté à la cible plutôt que par une plateforme inventée. La documentation du [serving en ligne vLLM](https://docs.vllm.ai/en/latest/serving/online_serving.html) décrit une option pour GPU. L'[API d'Ollama](https://docs.ollama.com/openai) fournit une interface pour un usage local, tandis que [llama.cpp](https://github.com/ggml-org/llama.cpp) convient notamment aux runtimes fondés sur GGUF. Leurs fonctions et configurations prises en charge diffèrent ; une forme d'API qui ressemble à celle d'un autre serveur ne rend pas leur comportement opérationnel identique.
 
 ```mermaid
 flowchart LR
-    A[Requête] --> B[Load balancer]
-    B --> C[Health check]
-    C --> D{Le primaire est sain ?}
-    D -->|oui| E[Stack de serving primaire]
-    D -->|non| F[Rerouter vers le fallback]
-    F --> G[Stack de serving de secours]
-    E --> H[Inférence du modèle]
-    G --> H
-    H --> I[Réponse]
-    I --> J[Logs]
-    E -. Panne du primaire .-> K[Health check en échec]
-    K --> F
-    K --> L[Alerte]
+    A["Ticket et documents datés"] --> B["Authentifier et limiter la requête"]
+    B --> C["Endpoint de serving"]
+    C --> D["Inférence du modèle"]
+    D --> E["Brouillon de résumé"]
+    E --> F["Relecture humaine"]
+    F --> G["Confirmer le changement important si nécessaire"]
 ```
+Le flux sépare la frontière de serving, le calcul du modèle et la confirmation humaine.
 
-```ts
-const providers = [
-  {
-    name: 'primary',
-    baseURL: 'http://vllm:8000/v1', // préfixe compatible OpenAI
-    timeoutMs: 12_000, // plus serré que le timeout côté utilisateur
-  },
-  {
-    name: 'fallback',
-    baseURL: 'http://ollama:11434/v1',
-    timeoutMs: 20_000, // on laisse un peu plus d'air au secours
-  },
-];
+## Définir ce que signifie « sain »
 
-export async function pickHealthyProvider() {
-  for (const provider of providers) {
-    const response = await fetch(`${provider.baseURL}/models`, {
-      signal: AbortSignal.timeout(provider.timeoutMs),
-    });
+Un processus en cours d'exécution peut rester incapable de traiter des requêtes utiles. Les sondes Kubernetes de [démarrage, de disponibilité et de vivacité](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) répondent à des questions différentes sur le cycle de vie ; la disponibilité est particulièrement pertinente pour décider si une charge peut recevoir du trafic. Une vérification peu coûteuse de l'endpoint peut établir que le serveur répond, sans prouver que les résumés générés satisfont aux exigences. Définissez séparément une vérification applicative sûre et limitée si vous devez tester la génération.
 
-    if (response.ok) return provider;
-  }
+Fixez des longueurs maximales de prompt et de sortie, des délais d'attente et une politique de concurrence ou de file adaptée au produit. Consignez un identifiant de requête, la latence, la révision du modèle et le nombre de tokens, sans conserver inutilement le contenu des tickets ni d'autres données sensibles. Si un fallback existe, décidez à l'avance si son modèle et son comportement sont acceptables ; un basculement silencieux vers un autre modèle peut changer le résumé. La [Models API](https://platform.openai.com/docs/api-reference/models/list) est un exemple d'endpoint de liste des modèles, pas une garantie complète de santé.
 
-  throw new Error('No healthy model provider available');
-}
-```
+Point de contrôle : si le serveur répond à une demande de liste des modèles sans avoir généré de résumé de support, qu'est-ce qui est démontré ? Seulement que l'endpoint a répondu à cette demande. Cela ne démontre ni la disponibilité de la génération, ni la qualité du résumé, ni un processus sûr de changement de compte. Gardez ces affirmations distinctes dans le runbook.
 
-Ce pattern n'a rien de spectaculaire, mais il force les questions pénibles à entrer tôt dans le code : budget de timeout, sens exact du mot « healthy », et fallback réellement acceptable quand le primaire tombe. Juste après, j'ajoute des request IDs, des logs de latence, la consommation de tokens et la version exacte du modèle servi. Si je suis incapable de répondre à « quel modèle a servi cette requête lente ? » en une minute, je considère que mon serving n'est pas encore sous contrôle.
-
-Ma règle de décision est assez brutale : avec un seul modèle et moins d'une dizaine de requêtes par seconde, garde une couche de serving ennuyeuse tant que tu ne vois pas une vraie douleur de queueing ou un problème de noisy neighbor en production. Je préfère investir ce temps dans de bonnes limites, de l'auth et de l'observabilité plutôt que dans des routeurs, des caches et une complexité multi-cluster dont je n'aurai peut-être jamais besoin.
+## À retenir
+- L'inférence calcule une sortie ; le serving exploite l'endpoint et son cycle de vie.
+- Définissez explicitement disponibilité, limites, observabilité et comportement de secours.
+- Renvoyez les résumés de support pour validation humaine ; un processus sain ne prouve pas une réponse correcte.

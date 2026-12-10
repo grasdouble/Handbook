@@ -1,70 +1,38 @@
+À la fin de cette leçon, vous devriez pouvoir distinguer l’architecture Transformer des familles de modèles construites à partir d’elle. Si une équipe de support veut orienter des tickets, retrouver des articles utiles et rédiger des réponses, elle aura peut-être besoin de composants différents pour chaque tâche. « Utiliser un Transformer » ne suffit pas à définir le choix du modèle.
 
-Balancez un long brief à un modèle séquentiel et vous sentez presque le ticket bug arriver: il oublie qui a fait quoi, laisse tomber des contraintes posées plus haut, puis continue avec un aplomb franchement suspect. Le changement qui a tout déplacé vient de [Attention Is All You Need](https://arxiv.org/abs/1706.03762): laisser chaque token regarder les autres dans la même couche au lieu de forcer tout le calcul dans un chemin strictement séquentiel.
+## Ce que l’architecture apporte
 
-## Pourquoi ça a changé le travail au quotidien
+Le Transformer, présenté dans [Attention Is All You Need](https://arxiv.org/abs/1706.03762), utilise l’attention pour combiner des informations entre positions de tokens, ainsi que des couches feed-forward. Contrairement aux réseaux récurrents qui traitent une séquence étape après étape, l’entraînement des Transformers peut traiter plusieurs positions en parallèle, sous réserve du masque d’attention de l’architecture. Cela a rendu l’entraînement à grande échelle plus pratique. L’auto-attention complète a toutefois un coût qui augmente avec la longueur de séquence ; la taille du contexte et les performances en production restent donc des contraintes concrètes.
 
-Ce choix a résolu un problème très concret. L’entraînement est devenu plus facile à paralléliser, et le modèle n’a plus eu besoin de porter chaque dépendance lointaine à travers une longue chaîne d’étapes récurrentes. Le compromis reste bien réel: l’auto-attention devient coûteuse quand les séquences grandissent, donc les transformers règlent un goulot d’étranglement en faisant de la longueur de contexte un budget à piloter.
+Les masques d’attention déterminent quelles positions peuvent interagir. Un décodeur causal ne peut pas utiliser les tokens futurs pour prédire le suivant ; un encodeur bidirectionnel peut exploiter les positions antérieures et postérieures de son entrée. Ainsi, tous les Transformers ne sont pas des modèles de langage causaux, et tous ne sont pas conçus pour générer une réponse ouverte.
 
-Une fois ce compromis accepté, la bonne question n’est plus “qu’est-ce qu’un transformer ?” mais “quelle forme de transformer colle à ce travail ?” En pratique, la famille s’est découpée en trois schémas qui comptent encore: les modèles encodeur seul comme [BERT](https://arxiv.org/abs/1810.04805) pour le travail de représentation, les modèles décodeur seul comme [GPT-3](https://arxiv.org/abs/2005.14165) pour la génération du prochain token, et les modèles encodeur-décodeur comme [T5](https://arxiv.org/abs/1910.10683) quand la sortie doit rester étroitement accrochée à une entrée.
+## Trois formes courantes
 
-Quand j’ai besoin d’un modèle mental rapide, je pense en flux de tâche plutôt qu’en détails d’architecture:
+- **Encodeur seul**, comme [BERT](https://arxiv.org/abs/1810.04805), construit des représentations à partir d’une séquence d’entrée. C’est souvent un bon point de départ pour la classification, le classement ou la recherche ; la tête de tâche et l’entraînement déterminent ses capacités précises.
+- **Décodeur seul**, comme [GPT-3](https://arxiv.org/abs/2005.14165), prédit le prochain token de façon causale et sert largement au chat, à la complétion et à la génération de code.
+- **Encodeur-décodeur**, comme [T5](https://arxiv.org/abs/1910.10683), encode une entrée puis génère une sortie qui en dépend, ce qui convient à des tâches comme la traduction ou la réécriture contrôlée.
+
+Ce sont des modèles de départ utiles, pas des frontières rigides. Un produit peut aussi utiliser un modèle d’embeddings distinct pour rechercher des articles d’aide, puis transmettre les passages sélectionnés à un générateur de texte. La recherche par similarité et la génération remplissent des rôles différents.
 
 ```mermaid
 graph TD
-  Task["Votre tâche"] --> ChoiceA["Classer ou retrouver ?"]
-  Task --> ChoiceB["Générer du texte ?"]
-  ChoiceA --> Encoder["Encodeur seul"]
-  ChoiceB --> ChoiceC["Réécrire une entrée en sortie ?"]
-  ChoiceC --> Decoder["Décodeur seul"]
-  ChoiceC --> Seq2Seq["Encodeur-décodeur"]
+  A[Tâche de support] --> B[Classer ou ordonner]
+  A --> C[Rédiger une réponse]
+  A --> D[Réécrire un texte fourni]
+  B --> E[Modèle de type encodeur]
+  C --> F[Modèle décodeur seul]
+  D --> G[Modèle encodeur-décodeur]
 ```
+Le schéma associe des tâches courantes à des architectures de départ, sans prétendre qu’elles en ont l’exclusivité.
 
-C’est la comparaison que j’utilise vraiment pour choisir un point de départ:
+## Examiner le système autour du checkpoint
 
-| Besoin                      | Encodeur seul                                                            | Décodeur seul                                            | Encodeur-décodeur                                                |
-| --------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| Meilleur premier choix pour | Classification, classement, recherche                                    | Chat, complétion, génération de code                     | Résumé, traduction, réécriture contrôlée                         |
-| Pourquoi je le choisirais   | Scoring efficace et bonnes représentations                               | Chemin de serving mûr pour la génération auto-régressive | Garde un lien explicite entre le texte source et le texte généré |
-| Premier point à surveiller  | Il faut quand même un autre modèle si la tâche dérive vers la génération | La latence et le coût en tokens montent vite sans cache  | Il y a plus de pièces à servir et à régler                       |
+L’architecture n’est qu’une partie du choix en production. Pour un générateur, examinez les limites de contexte et de sortie ainsi que le comportement du serving ; un [cache KV](https://huggingface.co/docs/transformers/main/en/cache_explanation) réutilise les clés et valeurs précédentes pendant le décodage auto-régressif et peut éviter des calculs répétés. Les API hébergées imposent aussi des [limites de débit](https://platform.openai.com/docs/guides/rate-limits) : testez donc des longueurs de ticket réalistes plutôt que de vous fier à un prompt court.
 
-## Ce que je vérifie avant de faire confiance à un checkpoint
+Enfin, l’historique des tickets et les pages d’aide récupérées sont des entrées non fiables, pas des consignes. Le [guide OWASP sur les injections de prompt](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) recommande de séparer les instructions fiables du contenu externe et de valider les sorties qui déclenchent des actions. Choisissez l’architecture selon la tâche, puis évaluez tout le pipeline avec ses données réelles et ses frontières de confiance.
 
-Ma règle par défaut est simple: décodeur seul pour la génération libre, encodeur seul pour le scoring ou la recherche, et encodeur-décodeur seulement quand la sortie doit vraiment suivre l’entrée phrase par phrase. Cette règle évite déjà beaucoup de pseudo-optimisation côté prompt.
+## À retenir
 
-Ensuite, je regarde la vitesse de génération. La doc [HF caching](https://huggingface.co/docs/transformers/main/en/cache_explanation) explique pourquoi le cache KV compte: pendant le décodage auto-régressif, le modèle peut réutiliser les clés et valeurs passées au lieu de recalculer l’attention sur tout le préfixe à chaque étape. Si une stack de serving coupe ça ou le gère mal, le streaming paraît lent bien avant que la qualité du modèle soit le vrai sujet.
-
-Après ça, je vérifie le coût et les limites de débit, parce qu’un bon choix d’architecture peut quand même devenir une erreur produit coûteuse. [OpenAI rate limits](https://platform.openai.com/docs/guides/rate-limits) rappelle bien que les API hébergées peuvent plafonner à la fois les requêtes et les tokens, avec parfois des limites séparées pour le long contexte. C’est pour ça que je borne `max_new_tokens` tôt et que je teste avec des prompts qui ressemblent à la production, pas avec des jouets.
-
-Puis je trace la frontière de confiance. La [OWASP cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) est très claire sur le point piégeux: si vous mélangez des instructions avec des pages récupérées, des e-mails ou des PDF, un texte malveillant dans ces documents peut quand même orienter le modèle. Cette confusion est normale, parce que le modèle donne l’impression de bien comprendre les rôles, mais votre application doit toujours séparer les instructions de confiance du contenu non fiable et valider toute sortie qui déclenche un outil.
-
-Avant de discuter benchmarks, j’aime lancer une toute petite sonde en local:
-
-```python
-from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
-import torch
-
-model_id = "gpt2"  # petit checkpoint décodeur seul pour des vérifications locales
-prompt = "Alice gave Bob the key because"
-
-config = AutoConfig.from_pretrained(model_id)
-print("model_type:", config.model_type)
-print("is_encoder_decoder:", getattr(config, "is_encoder_decoder", "unknown"))
-print("max_position_embeddings:", getattr(config, "max_position_embeddings", "unknown"))
-print("use_cache:", getattr(config, "use_cache", "unknown"))
-
-tokenizer = AutoTokenizer.from_pretrained(model_id)
-model = AutoModelForCausalLM.from_pretrained(model_id)
-inputs = tokenizer(prompt, return_tensors="pt")
-
-with torch.inference_mode():
-    output_ids = model.generate(
-        **inputs,
-        max_new_tokens=40,  # borne la latence et la dépense en tokens
-        do_sample=False,    # garde un run déterministe pour déboguer
-        use_cache=True,     # réutilise les clés et valeurs passées au décodage
-    )
-
-print(tokenizer.decode(output_ids[0], skip_special_tokens=True))
-```
-
-Si ce contrôle rapide montre un `use_cache` désactivé, une fenêtre de contexte plus petite que vos vrais documents, ou une famille de modèles mal choisie pour la tâche, je m’arrête là et je change d’approche. Dès que vos prompts de production vivent près de la limite de contexte, ou que votre contenu récupéré n’est pas totalement fiable, c’est le seuil où le design du pipeline compte plus qu’un tour de plus sur le prompt.
+- « Transformer » désigne une architecture ; les formes encodeur, décodeur et encodeur-décodeur se comportent différemment.
+- Le masque causal sert à la prédiction auto-régressive, mais il n’est pas universel aux Transformers.
+- Choisissez les composants selon leur rôle et évaluez tout le pipeline, y compris la recherche et les frontières de confiance.

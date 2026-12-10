@@ -1,68 +1,30 @@
+An internal assistant turns a sign-in ticket and dated product documents into a draft support summary. Inference is the model’s computation for that request, not the full service that receives and manages requests. [How does an LLM generate text?](/en/llm-architecture/how-does-an-llm-generate-text/) explains the generation loop; here you will identify where delays arise before and during that loop.
 
-A model that feels fast in a notebook can feel broken the minute two real users hit it at once. The first token shows up late, throughput falls off a cliff, GPU memory jumps, and suddenly the expensive part is not training anymore. It is serving.
+## Follow one inference request
 
-The trap I fell into was blaming the model too early. [NVIDIA's TTFT docs](https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html) spell it out: longer prompts increase prefill time, and that pushes time to first token up before you even look at decode speed. So when the product feels sluggish, I check prompt length and queueing before I ask for another GPU.
-
-If overlap between requests is the real problem, I would start with [vLLM optimization docs](https://docs.vllm.ai/en/stable/configuration/optimization/) because the scheduler, continuous batching, and KV-cache limits are the knobs that usually move p95 latency. If the target is a laptop or a small edge box, I would rather ship [llama.cpp with GGUF](https://huggingface.co/docs/hub/gguf-llamacpp) than drag in a heavier serving stack. And when memory is the bottleneck, [bitsandbytes quantization](https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes) is the quickest way to test 8-bit or 4-bit loading before you spend more on hardware.
-
-That is the mental model I keep: long prompts hurt first-token latency, overlapping requests punish weak batching, and VRAM limits turn into cost fast. I treat those as separate failure modes because the fix is different for each one.
-
-When I need to choose a path quickly, I sketch the serving decision before I touch benchmarks, because half the bad calls come from mixing latency, batching, and hardware constraints into one fuzzy debate.
+For an autoregressive language model, inference commonly has two stages. During prefill, the model processes the input tokens and builds attention state. During decode, it generates output tokens step by step, reusing cached state. A longer input can make prefill take longer and delay the first output token. Once generation begins, decode speed affects how quickly the rest of the summary arrives. [NVIDIA's TTFT metric documentation](https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html) describes time to first token and its relationship to prompt processing.
 
 ```mermaid
 flowchart LR
-    A[Request] --> B{Batch size high?}
-    B -->|No| C{Latency budget OK?}
-    B -->|Yes| D{Latency budget OK?}
-    C -->|No, keep TTFT low| E[Streaming]
-    C -->|Yes, throughput matters more| F[Batched]
-    D -->|No, users feel every ms| E
-    D -->|Yes, queueing dominates| F
-    E --> G{Quantized?}
-    F --> G
-    G -->|Yes + enough VRAM| H[Local GPU]
-    G -->|No + shared traffic| I[API]
-    G -->|Yes + tiny box| J[Edge]
-    H --> K[Response]
-    I --> K
-    J --> K
+    A["Ticket plus dated context"] --> B["Prefill input tokens"]
+    B --> C["Read and update attention KV cache"]
+    C --> D["Decode next token repeatedly"]
+    D --> C
+    D --> E["Return draft summary"]
 ```
+The diagram shows prefill followed by repeated decode with cached attention state.
 
-Before picking an engine, I like to force the trade-off into code.
+The KV cache consumes memory as tokens accumulate, and concurrent sequences need their own cache state. This is separate from the model's weights. Longer prompts can therefore affect both time to first token and memory. Reusing the same dated product context may make a support prompt unnecessarily long; retrieve only the relevant material and keep the ticket synthetic and read-only. Do not remove context that is required for a faithful summary just to improve a metric.
 
-```ts
-type DeploymentTarget = 'shared-gpu-api' | 'edge-device' | 'team-laptop';
+## Separate inference from serving symptoms
 
-type InferenceInputs = {
-  target: DeploymentTarget;
-  concurrentRequests: number; // Expected overlapping requests at p95.
-  promptTokensP95: number; // Long prompts usually hurt first-token latency first.
-  gpuMemoryGb: number; // Real usable VRAM, not the marketing number.
-};
+Inference metrics describe model computation: time to first token, time between output tokens, and generated-token throughput answer different questions. Serving adds queueing, request limits, batching, network time, and scheduling. A long wait before any output may come from prefill or a queue; slow output after the first token may point to decode or shared-resource contention. These are hypotheses to investigate, not diagnoses from one metric alone.
 
-export function chooseInferencePlan({ target, concurrentRequests, promptTokensP95, gpuMemoryGb }: InferenceInputs) {
-  if (target === 'shared-gpu-api' && concurrentRequests >= 8) {
-    return {
-      engine: 'vLLM',
-      firstFix: promptTokensP95 > 4000 ? 'trim prompts' : 'tune batching',
-      reason: 'continuous batching usually pays off once requests overlap',
-    };
-  }
+When requests overlap, continuous batching can improve GPU use, but batching policy and queueing can also change individual request latency. The [vLLM optimization guide](https://docs.vllm.ai/en/stable/configuration/optimization/) describes relevant engine controls. For a local machine, [llama.cpp with GGUF](https://huggingface.co/docs/hub/gguf-llamacpp) is another deployment path. If weight memory is the constraint, [bitsandbytes quantization](https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes) changes the weight representation; it does not by itself fix long prompts or queueing.
 
-  if (target === 'edge-device' || gpuMemoryGb <= 16) {
-    return {
-      engine: 'llama.cpp',
-      firstFix: 'use a GGUF model that fits with headroom',
-      reason: 'smaller boxes punish oversized runtimes before they punish the model',
-    };
-  }
+Checkpoint: for a slow support summary, first ask whether the delay is before the first token, between tokens, or before the request reaches inference. Then inspect prompt length, cache pressure, and queueing separately. Compare the same synthetic ticket and dated documents under the same settings; do not claim a speedup until it has been measured on the target engine and workload. Keep any consequential account change behind human confirmation.
 
-  return {
-    engine: 'quantized baseline',
-    firstFix: 'load in 8-bit or 4-bit and measure again',
-    reason: 'cheap iteration beats premature hardware spend',
-  };
-}
-```
-
-I like this kind of sketch because it forces a choice. If first-token latency is the complaint, cut prompt size and cache useless context before shopping for more GPU. If the system only falls apart under concurrency, fix batching first. I would only pay for a larger box after those two checks fail, because inference bills get silly faster than most teams expect.
+## Key takeaways
+- Inference comprises input prefill and output decoding; serving also includes request and queue management.
+- Prompt length affects prefill and cache use; concurrency affects cache and scheduling.
+- Diagnose by latency phase and verify changes on the intended workload.

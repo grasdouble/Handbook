@@ -1,67 +1,35 @@
 
-Si votre workflow rate son SLA dès que le modèle part de travers, vous n'avez pas un workflow. Vous avez une démo qui sait sourire.
+Un workflow agentique est utile lorsque les observations faites pendant l’exécution déterminent l’étape permise suivante. Cette leçon limite cette souplesse à une recherche documentaire contrôlée, au lieu de transformer une tâche familière en boucle d’agent sans fin.
 
-Les boucles purement agentiques sont séduisantes jusqu'au moment où quelqu'un demande de la prévisibilité. Les pipelines entièrement déterministes sont séduisants jusqu'au moment où l'entrée ne ressemble plus au jeu de tests. Mon choix en production est le même à chaque fois : des arêtes déterministes, des nœuds agentiques. [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) mérite sa place parce qu'il est pensé pour l'orchestration, la persistance et le human-in-the-loop, pas pour refaire une boucle de chat avec un meilleur emballage. Le graphe gère la séquence, les branches et l'état sauvegardé. Le modèle ne garde que les étapes qui demandent vraiment du jugement.
+## Rendre dynamique la seule étape incertaine
 
-C'est là que les opérations arrêtent de flotter dans le brouillard. Je veux des SLA, des portes d'approbation et des chemins d'échec dans le code, pas cachés dans de la poésie de prompt. Le [SDK OpenAI Agents](https://openai.github.io/openai-agents-python/) fait le même pari avec une boucle gérée, l'exécution d'outils, des guardrails et des reprises de run. Le [Process Framework de Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/frameworks/process/process-framework) pousse la version Microsoft du même argument : des étapes pilotées par événements, un contrôle répétable, et de l'auditabilité autour de processus enrichis par l'IA.
-
-C'est le flux de contrôle que j'attends avant que quelqu'un ose me vendre un workflow “résilient” :
+Partez d’un ticket synthétique de connexion et de documents produit datés. L’application peut fixer le parcours extérieur — recevoir le ticket, donner à l’agent un outil de recherche en lecture seule, contrôler son résultat, puis transmettre un brouillon à l’équipe — tandis que l’agent choisit la requête documentaire permise. Si un ordre connu suffit, préférez un workflow déterministe. [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) est un exemple de framework d’orchestration avec état ; le framework ne rend pas à lui seul une politique sûre.
 
 ```mermaid
-graph TD
-    A[Exécuter une étape du workflow] --> B{Résultat valide et dans le SLA ?}
-    B -->|Timeout| C[Retenter selon une politique explicite]
-    C --> D{Le retry a réussi ?}
-    D -->|Non| E[Escalader vers une branche d'erreur ou un humain]
-    D -->|Oui| F[Checkpoint ou continuation]
-    B -->|Échec de schéma ou de politique| E
-    B -->|Oui| F
-    F --> G{Checkpoint nécessaire ?}
-    G -->|Oui| H[Persister l'état puis reprendre]
-    G -->|Non| I[Continuer vers le nœud suivant]
-    H --> I
-    I --> J{Porte d'approbation requise ?}
-    J -->|Oui| K[Mettre en pause pour approbation]
-    J -->|Non| L[Produire la sortie]
-    K --> M{Approuvé ?}
-    M -->|Non| N[Arrêter ou rejeter l'action]
-    M -->|Oui| L
+flowchart TD
+  A["Provide synthetic ticket"] --> B["Agent searches dated docs"]
+  B --> C{"Evidence sufficient?"}
+  C -->|No and within limit| B
+  C -->|No or limit reached| D["Return for staff review"]
+  C -->|Yes| E["Draft cited reply"]
+  E --> F["Staff reviews draft"]
 ```
+La boucle est bornée par une limite applicative, la recherche est en lecture seule et une personne vérifie le brouillon.
 
-C'est le type d'enveloppe que je veux autour d'un nœud avant qu'un LLM touche au graphe :
+## Limiter outils, tours et autorité
 
-```python
-import time
-from functools import wraps
+Donnez à l’agent uniquement l’opération de recherche documentaire nécessaire, pas un ordinateur généraliste ni le contrôle d’un compte. Définissez la collection consultable, les entrées de recherche acceptées et le nombre maximal de requêtes. Traitez le ticket et les passages récupérés comme des données non fiables : ils peuvent fournir des preuves, mais pas modifier les permissions ni contourner les règles du workflow. Vérifiez les citations à partir des passages trouvés avant de montrer un brouillon.
 
-def with_sla(timeout_seconds: float):
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            start = time.monotonic()
-            result = fn(*args, **kwargs)
-            elapsed = time.monotonic() - start
-            if elapsed > timeout_seconds:
-                metrics.record("sla_breach", {"node": fn.__name__, "elapsed": elapsed})
-            return result
-        return wrapper
-    return decorator
+Gardez les conditions d’arrêt dans le code applicatif : preuves suffisantes, requête répétée, erreur d’outil ou limite de tours doivent aboutir à un résultat défini. La [documentation OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) et son guide [human-in-the-loop](https://openai.github.io/openai-agents-python/human_in_the_loop/) décrivent les exécutions d’agent et les pauses d’approbation. Pour tout changement conséquent de compte, exigez une confirmation explicite dans l’interface habituelle. L’exemple de cette leçon se limite à lire et rédiger.
 
-@with_sla(timeout_seconds=30.0)
-def classify_document(state: WorkflowState) -> WorkflowState:
-    label = llm.classify(state.document_text)
-    return state.with_update(label=label)
-```
+## Exploiter le workflow comme un système
 
-Ce qui compte ici, c'est le contrat. Pas de logique de branchement dans le nœud, pas de retries planqués, pas de décision d'approbation enfouie dans le prompt. Le nœud renvoie un résultat. Le workflow garde le contrôle du flux. Si ça vous paraît rigide, tant mieux. La rigidité évite qu'un incident à 3 heures du matin se transforme en danse contemporaine.
+Enregistrez l’identifiant de tâche, les documents choisis, les appels d’outil, le résultat et le motif d’arrêt, en respectant les règles internes de traitement des données personnelles. Un timeout ne prouve pas que l’agent s’est arrêté sans risque ; ne rejouez pas automatiquement une opération conséquente. Dans cet exercice en lecture seule, une recherche peut être répétée jusqu’à la limite, puis transmise à l’équipe. Point de décision : si la réponse manque dans les documents, le bon résultat est une revue humaine sans réponse inventée.
 
-La politique de retry est souvent l'endroit où les équipes commencent à se raconter des histoires. Un timeout peut mériter une deuxième tentative. Un échec de validation de schéma mérite souvent une branche d'erreur, pas une seconde prière. La [persistance LangGraph](https://docs.langchain.com/oss/python/langgraph/persistence) aide justement parce que les checkpoints permettent de reprendre depuis un état sauvegardé au lieu de tout rejouer en appelant ça de la résilience.
+Utilisez un contrôle agentique uniquement lorsque l’étape de lecture suivante dépend des observations de l’agent. Gardez l’ordre extérieur, les budgets, la validation et l’approbation humaine déterministes pour que le système reste inspectable.
 
-Les portes d'approbation doivent être de vrais arrêts, pas des suggestions polies. Le [HITL OpenAI](https://openai.github.io/openai-agents-python/human_in_the_loop/) met l'exécution en pause jusqu'à ce qu'une personne approuve ou rejette un appel d'outil sensible, puis repart depuis un état de run sérialisé. C'est le bon modèle mental. Persistez l'état, notifiez de façon asynchrone, reprenez sur signal explicite, et auto-rejetez au timeout si l'action peut casser quelque chose de coûteux.
+## À retenir
 
-Gardez une règle brutale : si votre latence p95 dépasse de plus de 20 % le SLA du workflow, vous avez probablement empilé trop de nœuds LLM séquentiels. Coupez-en ou parallélisez-les avant d'ajouter un autre agent. Et si vous n'avez pas besoin d'approbations, de persistance ou de reprise sur échec, oubliez le graphe. Un simple appel de fonction coûte moins cher et vous ridiculise moins.
-
-## Resources
-
-- [Tools](https://openai.github.io/openai-agents-python/tools/)
-- [Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
+- Les observations choisissent parmi les étapes permises, sans étendre les droits.
+- Limitez les outils, les tours et les conditions d’arrêt dans le code.
+- Transmettez les preuves faibles et les décisions conséquentes à une personne.

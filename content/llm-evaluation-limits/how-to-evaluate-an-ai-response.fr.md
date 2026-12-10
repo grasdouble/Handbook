@@ -1,34 +1,32 @@
+Une réponse peut sembler calme et complète tout en modifiant discrètement les propos d’un client. Pour évaluer une sortie d’IA, ne vous demandez pas si elle paraît intelligente. Demandez-vous si elle convient à la prochaine décision et quelles preuves permettraient de prendre cette décision sans risque.
 
-L’erreur classique au début, c’est d’accepter la première réponse IA qui a l’air calme, bien écrite et sûre d’elle. Un paragraphe fluide peut pourtant être faux, incomplet, ou inutile pour le vrai besoin du moment. S’il fallait enseigner une seule habitude d’abord, je choisirais celle-ci : n’évaluez plus si la réponse a l’air intelligente. Évaluez si elle vous aide à prendre la décision suivante sans vous piéger.
+## Définir la décision
 
-## Partir de la décision, pas de la réponse
+Imaginez qu’un assistant de support résume un ticket de livraison endommagée : une boîte contenait deux tasses, dont une ébréchée, et le client demande si un remplacement est possible. Le résumé « Un remplacement est en cours d’expédition » ajoute une action que le client n’a jamais signalée. Une phrase fluide ne prouve pas que cette action a eu lieu.
 
-Une **évaluation** sert à juger si une sortie est assez bonne pour une tâche précise. Le [guide evals d’OpenAI](https://platform.openai.com/docs/guides/evals) décrit le même réflexe de façon plus formelle : définir la tâche, préparer des cas de test, puis regarder les résultats avec des contrôles explicites.
+Avant de noter la réponse, précisez son rôle. S’agit-il d’un relais interne, d’un message envoyé au client, ou d’un déclencheur d’action sur le compte ? Le niveau de risque acceptable dépend de cet usage. Le [guide evals d’OpenAI](https://platform.openai.com/docs/guides/evals) recommande de définir la tâche et les cas de test avant d’évaluer les sorties ; cette même discipline aide à examiner une réponse isolée.
 
-La première question change alors complètement. Ce n’est pas « Est-ce une bonne réponse ? » C’est « Assez bonne pour quoi ? » Une fiche de révision, une réponse client, et un résumé médical n’exigent pas le même niveau.
+## Vérifier les preuves avant le style
 
-## Écrire une mini-grille avant de lire
+Utilisez une petite grille avec des questions distinctes :
 
-Si cela reste flou, écrivez d’abord une **grille d’évaluation**. C’est simplement une petite grille de score : les deux ou trois points qui comptent le plus. Pour un débutant, je choisirais l’exactitude, l’adéquation à la tâche, et la clarté. Pas dix critères. Pas un tableur de cinquante lignes. Les petites grilles s’appliquent plus régulièrement, et cette régularité compte davantage qu’un dispositif qui paraît plus sérieux.
+- **Exactitude :** chaque affirmation importante correspond-elle au ticket ou à un système fiable ?
+- **Adéquation :** le résumé conserve-t-il les informations utiles au prochain agent ?
+- **Incertitude :** indique-t-il comme non confirmés l’accord et l’envoi du remplacement ?
+- **Clarté :** le lecteur distingue-t-il les faits rapportés des explications possibles ?
 
-C’est aussi pour ça que [HELM](https://arxiv.org/abs/2211.09110) reste un benchmark utile à connaître, c’est-à-dire un test standard pour comparer des systèmes. Il traite la qualité d’un modèle comme un ensemble de dimensions, pas comme une note magique unique. C’est la position que je copierais.
+Dans cet exemple, « Le client a reçu deux tasses, dont une ébréchée, et demande un remplacement. L’accord et l’envoi d’un remplacement restent à confirmer » passe le contrôle des preuves. « Un remplacement est en cours d’expédition » échoue sur l’exactitude, même si la phrase est plus courte et plus élégante. Un fait connu se vérifie auprès de sa source ; si celle-ci ne permet pas de trancher, il faut préserver l’incertitude plutôt que la remplacer par une supposition.
 
-## Les contrôles durs avant les contrôles souples
+C’est la différence entre contrôles durs et souples. Les dates, les détails cités, les champs obligatoires et les calculs peuvent être vérifiables. Le ton et la lisibilité demandent du jugement, mais ne compensent pas l’échec d’un contrôle factuel. [HELM](https://arxiv.org/abs/2211.09110) illustre aussi une conception multidimensionnelle de la qualité, plutôt qu’une note magique unique. [G-Eval](https://arxiv.org/abs/2303.16634) rappelle utilement qu’un juge LLM applique lui aussi les critères qu’on lui donne. Une grille vague produit un score qui paraît sûr, pas une décision fiable.
 
-Une fois la grille posée, un autre problème apparaît : la confiance peut encore vous tromper. La solution consiste à séparer les **contrôles durs** des **contrôles souples**. Les contrôles durs sont ceux qu’on peut vérifier, comme un calcul, une source citée, un format obligatoire, ou le respect réel de l’instruction. Les contrôles souples concernent le ton, l’utilité, ou la fluidité.
+## Adapter la revue aux enjeux
 
-Les contrôles durs passent en premier. J’insiste sur cet ordre parce qu’une absurdité très claire reste une absurdité. Si vous avez une réponse ou une source de référence fiable, utilisez-la comme point de comparaison. Si vous ne l’avez pas, servez-vous au moins de signaux observables que vous pouvez inspecter.
+Pour un brouillon privé, vous pouvez corriger vous-même une formulation faible. Si la réponse est envoyée au client ou déclenche une modification de compte, vérifiez-la d’abord par rapport au ticket et aux données faisant autorité. Le [cadre de gestion des risques de l’IA du NIST](https://www.nist.gov/itl/ai-risk-management-framework) présente l’évaluation comme une gestion continue du risque : le coût d’une erreur doit déterminer les contrôles.
 
-C’est aussi l’avertissement porté par [G-Eval](https://arxiv.org/abs/2303.16634) : même quand un LLM aide à juger un autre LLM, c’est encore la grille qui décide de ce que veut dire « bon ». Un juge sans grille claire n’est qu’une autre réponse confiante.
+Pour vous exercer rapidement, soulignez chaque affirmation factuelle d’une réponse et indiquez sa source. Le critère de réussite est simple : chaque affirmation est étayée et toute information manquante reste explicitement inconnue.
 
-## Tester l’échec qui vous inquiète vraiment
+## À retenir
 
-Les vérifications au hasard donnent une impression de sérieux, mais elles ratent souvent les pannes qui comptent le plus. Le meilleur réflexe de débutant est de nommer un échec précis, puis de le chercher exprès. Si vous craignez des citations inventées, utilisez des prompts qui exigent des citations. Si vous craignez des conseils biaisés, utilisez des situations sensibles. Si vous craignez des consignes oubliées, utilisez un format strict.
-
-Cette approche par le risque correspond bien au [NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework), qui présente l’évaluation comme une façon de gérer le risque et l’incertitude, pas comme une chasse à la plus jolie moyenne.
-
-## La règle que j’utiliserais à chaque fois
-
-Notez dans cet ordre : exactitude d’abord, adéquation à la tâche ensuite, clarté en troisième. Si l’exactitude échoue, arrêtez-vous là.
-
-Un seuil pratique suffit pour commencer : si deux réponses sur cinq échouent sur le même contrôle dur, considérez la tâche comme non fiable tant que vous n’avez pas changé le prompt, le modèle, ou le processus autour. Ensuite, apprenez quand ajouter une revue humaine ou des evals automatisées, parce que le jour où vos vérifications manuelles ne vous surprennent plus, votre processus a besoin d’une deuxième couche.
+- Évaluez une réponse selon son usage, et non selon son ton assuré.
+- Vérifiez les affirmations à partir des preuves avant de juger la clarté ou le style.
+- Si la source ne précise rien, préservez l’incertitude et renforcez la revue selon les enjeux.

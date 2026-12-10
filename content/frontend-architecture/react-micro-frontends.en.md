@@ -1,128 +1,53 @@
+A support interface has a ticket list and a reports page. If both teams wait for the same release window, extracting React components will not help: deployment remains shared. This lesson shows how a deployment boundary lets you update tickets without rebuilding reports.
 
-You're in a release meeting because three teams touched the same frontend, one found a bug late, and now nobody knows whether to ship or freeze. Everybody waits. Again.
+## When to split deployments
 
-That is the failure mode micro-frontends are supposed to solve: turning one fragile frontend into deployable boundaries.
+A micro-frontend is part of the interface that can ship separately. This matters when several teams own distinct features and release coordination already slows them down. It comes with a cost: you must manage compatible versions and diagnose failures that cross boundaries. If one team can ship the whole application easily, a modular monolith gives you code boundaries with fewer operational constraints.
+
+## Connect a route to its application
+
+With [single-spa](https://single-spa.js.org/docs/configuration/), the shell is the common entry point. It activates applications based on the URL and delegates rendering to them. It does not decide how to display tickets or calculate reports.
 
 ```mermaid
-graph TD
-  Shell["🐚 Shell\n(single-spa root config)"]
-  IM["🗺️ Import Map\n(versioned URL per package)"]
-  MFE1["📦 Parcel Home — team A"]
-  MFE2["📦 Parcel About — team B"]
-  Shared["⚛️ React shared"]
-
-  Shell --> IM
-  IM -->|"deployed independently"| MFE1
-  IM -->|"deployed independently"| MFE2
-  IM --> Shared
-  MFE1 --> Shared
-  MFE2 --> Shared
+flowchart LR
+  Route["/tickets"] --> Shell["single-spa shell"]
+  Shell --> Map["Import map"]
+  Map --> Tickets["Tickets module"]
 ```
 
-## The actual bet
-
-Micro-frontends are a deployment strategy, not a component pattern. With [single-spa](https://single-spa.js.org/docs/configuration/), the shell registers named applications and activates them from the URL. That buys independent deploys. It also buys you harder debugging, stricter version discipline, and a platform layer somebody has to own.
-
-I would not do this for one team. I start considering it when several autonomous teams ship on the same surface and release coordination is already the bottleneck.
-
-## The shell stays dumb
-
-A shell should decide what to mount, not contain product logic. [single-spa lifecycles](https://single-spa.js.org/docs/building-applications/) are intentionally small: `bootstrap` runs once, `mount` and `unmount` run as routes change, and those lifecycle functions must return promises or be `async`.
-
-The root config should stay boring on purpose:
+On `/tickets`, the shell loads the ticket version named by the import map.
 
 ```typescript
 import { registerApplication, start } from 'single-spa';
 
 registerApplication({
-  name: '@my/parcel-home',
-  app: () => import('@my/parcel-home'),
-  activeWhen: ['/'],
-});
-
-registerApplication({
-  name: '@my/parcel-about',
-  app: () => import('@my/parcel-about'),
-  activeWhen: ['/about'],
+  name: '@support/tickets',
+  app: () => import('@support/tickets'),
+  activeWhen: '/tickets',
 });
 
 start();
 ```
 
-From the shell's perspective, each micro-frontend is just a name, a loader, and an activation rule.
+The loaded module provides [lifecycle functions](https://single-spa.js.org/docs/building-applications/): `bootstrap` initializes the application once, `mount` displays the interface, and `unmount` removes it when the route is no longer active. With [React](https://react.dev/reference/react-dom/client/createRoot), create a root for the mounted container, then unmount it and clear its reference in `unmount`. If you share React, check that the components and their renderer use the same instance; otherwise, [hooks can fail](https://react.dev/warnings/invalid-hook-call-warning).
 
-## Module resolution is the deployment layer
+## Change a URL, not the shell
 
-Browser [import maps](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap) exist because `import('@my/parcel-home')` is a bare specifier and the browser needs a URL. That mapping is where independent deployment becomes real: update one URL, roll out one frontend, leave the others alone.
-
-The mapping itself should look as dull as possible:
+In this setup, the shell build leaves `@support/tickets` as an external import. An [import map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap), loaded before the modules that use it, maps the name to a URL:
 
 ```json
 {
   "imports": {
-    "@my/parcel-home": "https://cdn.example.com/parcel-home/1.2.0/parcel.js",
-    "@my/parcel-about": "https://cdn.example.com/parcel-about/0.9.1/parcel.js"
+    "@support/tickets": "/releases/tickets/1.2.0/entry.js",
+    "@support/reports": "/releases/reports/2.0.0/entry.js"
   }
 }
 ```
 
-If your deployment process cannot update that map safely, you do not have independent deploys. You have distributed hope.
+To release Tickets `1.2.1`, publish the new file and change only the URL for `@support/tickets`. The boundary test is simple: Reports should keep loading its `2.0.0` file without a rebuild. Keep the previous version available so you can restore its URL if the new release regresses.
 
-## React mounting is where people create debt
+## Key takeaways
 
-With React 18+, [createRoot](https://react.dev/reference/react-dom/client/createRoot) should be created once per container and reused through `render` calls. Recreating a root on the same DOM node is how teams manufacture warnings and flaky unmount behavior.
-
-The React entry point is where most teams get sloppy:
-
-```typescript
-import { createRoot } from 'react-dom/client';
-import App from './App';
-
-let root: ReturnType<typeof createRoot> | null = null;
-
-export async function bootstrap() {}
-
-export async function mount() {
-  const container = document.getElementById('app-container');
-  if (!container) throw new Error('Container not found');
-
-  root ??= createRoot(container);
-  root.render(<App />);
-}
-
-export async function unmount() {
-  root?.unmount();
-  root = null;
-}
-```
-
-If you want less hand-rolled ceremony, use a helper such as `single-spa-react`. The constraint does not change: root ownership must stay explicit.
-
-## Shared dependencies are not optional
-
-For large shared libraries, I would externalize them and let the browser load one copy. [Rollup external](https://rollupjs.org/configuration-options/#external) is the relevant build-time contract, and the import map is the runtime contract.
-
-Keep the shared dependency contract explicit in both places:
-
-```json
-{
-  "imports": {
-    "react": "https://cdn.example.com/shared/react.js",
-    "react-dom": "https://cdn.example.com/shared/react-dom.js"
-  }
-}
-```
-
-```typescript
-export default defineConfig({
-  build: {
-    rollupOptions: {
-      external: ['react', 'react-dom'],
-    },
-  },
-});
-```
-
-React's own [invalid hook call](https://react.dev/warnings/invalid-hook-call-warning) warning is more precise than the usual cargo-cult version of this advice: multiple React copies on one page are not automatically fatal, but hooks break when your components and `react-dom` resolve different React modules. In practice, I still treat shared React as mandatory because letting each micro-frontend pick its own copy turns one version policy into permanent debugging debt.
-
-If you do not have at least three independently deployed frontend teams and someone willing to own the shell, the import map, and dependency policy, stay with a modular monolith.
+- Split deployments to give teams autonomy, not merely to divide the code.
+- The shell selects which application to mount; each application owns its rendering and cleanup.
+- A versioned import map makes targeted, reversible updates possible.

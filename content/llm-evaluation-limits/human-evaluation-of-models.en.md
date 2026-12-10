@@ -1,45 +1,27 @@
+Some failures are not visible in a schema check. A reply may be factually plausible yet sound accusatory, fail to explain what is unknown, or leave the next support agent unsure what to do. Human evaluation is useful for these judgments and for deciding which of two imperfect answers better serves the user.
 
-When a release looks fine in dashboards but support tickets keep saying "the answer was technically right and still useless," you have a human evaluation problem. Automated checks are great at catching broken schemas and missing tool calls. They are much worse at catching tone, comparative preference, and the subtle kind of bad answer that annoys a real user in thirty seconds.
+## Define what raters should judge
 
-If that feels frustrating, you are not missing a secret metric. You are hitting the part of quality that still needs people.
+Imagine two summaries of a ticket where a customer says they canceled a subscription but received another renewal charge. One says the cancellation is complete; the other reports the charge and leaves the cancellation status to be checked. A human reviewer should not simply pick the more polished sentence. The rubric should ask separate questions: are the stated facts supported, is uncertainty clear, is the handoff useful, and is the tone respectful? A specific rubric turns disagreement into a clue about what is unclear.
 
-## Write the rubric before you scale the team
+Write and test the guidance before recruiting a large group. The [Hugging Face human-evaluation guidebook](https://github.com/huggingface/evaluation-guidebook/blob/main/contents/human-evaluation/using-human-annotators.md) recommends iterative guideline design and quality estimation. [Human Signal’s quality guide](https://docs.humansignal.com/guide/quality) likewise treats review, adjudication, and agreement tracking as part of the work. Give raters examples of clear passes, clear failures, and borderline cases; discuss them before collecting labels at scale.
 
-If the rubric is fuzzy, adding more raters just buys you louder confusion. The [HF guidebook](https://github.com/huggingface/evaluation-guidebook/blob/main/contents/human-evaluation/using-human-annotators.md) recommends spending real time on guideline design, iterative annotation, and quality estimation, and [Human Signal](https://docs.humansignal.com/guide/quality) makes the same operational point from the tooling side: review, adjudication, and agreement tracking are part of the job, not cleanup after the job. I would start narrower than most teams want. Split factuality, usefulness, safety, and tone into separate questions so disagreement tells you what broke.
+## Choose a rating format that fits
 
-When a team is getting lost, I sketch the loop before I touch the dashboard:
+Use pass/fail for a non-negotiable requirement such as exposing a private account detail. An anchored [Likert item](https://www.qualtrics.com/experience-management/research/likert-scales/) can track one dimension, like usefulness, but specify what each end and the middle mean. Avoid asking a rater to combine accuracy, tone, and completeness into one score.
 
-```mermaid
-flowchart TD
-  A[Define rubric] --> B[Calibrate on shared examples]
-  B --> C[Blind rating]
-  C --> D[Check agreement]
-  D --> E[Adjudicate disagreements]
-  E --> F{Release or rework}
-  F -->|Release| G[Track drift]
-  F -->|Rework| A
-```
+When a release decision asks which of two candidate replies you would actually show, use a blinded pairwise comparison. The [Bradley–Terry model](https://www.jstor.org/stable/2334029) can summarize preferences across many such comparisons, but it does not explain the reason for them; keep the rubric and a short rationale. Pairwise review takes more judgments than rating one answer, so reserve it for close or consequential choices.
 
-## Pick the format that matches the product decision
+## Treat disagreement as information
 
-If you just need fast triage on one dimension, a [Likert item](https://www.qualtrics.com/experience-management/research/likert-scales/) is fine as long as each question measures one thing and the anchors are explicit. If the real release question is "which output would I actually show to a user," I would switch to [Bradley-Terry](https://www.jstor.org/stable/2334029) style pairwise comparison early. It costs more per example, but it usually produces cleaner signal than pretending raters can defend the difference between a 3 and a 4 all day without drifting.
+Agreement statistics describe consistency, not truth. [Cohen’s kappa](https://doi.org/10.1177/001316446002000104) is commonly used for two raters assigning categories; [Krippendorff’s alpha](https://repository.upenn.edu/asc_papers/43/) can accommodate more raters, missing labels, and different measurement levels. Neither coefficient tells you whether a shared rubric is valid. Review the examples people interpret differently, revise ambiguous instructions, and adjudicate decisions that affect a release.
 
-When I have to choose quickly, this is the tradeoff table I use:
+Protect quality by managing fatigue as well. The [survey of annotation quality](https://aclanthology.org/2024.cl-3.1/) describes how instructions, review design, adjudication, and annotator management affect labels. Keep sessions short, mix in calibrated examples, and watch disagreement over the course of a shift; a late-session rise may signal fatigue or confusing criteria, not careless people.
 
-| Format       | Best for                    | What you gain                                      | What it costs                                                | What I would choose                       |
-| ------------ | --------------------------- | -------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------- |
-| Pass/fail    | Hard safety or policy gates | Fast decisions and clean escalation paths          | Hides near misses                                            | My default for non-negotiable constraints |
-| Anchored 1-5 | Single-dimension triage     | Cheap trend tracking                               | Raters compress the middle and interpret anchors differently | Fine for queue triage, not for ship calls |
-| Pairwise     | Ship or no-ship preference  | Cleaner preference signal with less fake precision | More comparisons and slower throughput                       | My pick when two outputs are close        |
+For practice, ask two reviewers to rate the same small set of ticket replies independently. Success is not perfect agreement: it is being able to explain each disagreement using the rubric and improve any instruction they read differently.
 
-## Treat agreement like a diagnostic
+## Key takeaways
 
-A big agreement number is not a medal. [Cohen's kappa](https://doi.org/10.1177/001316446002000104) is the classic choice for two raters on nominal labels. [Krippendorff's alpha](https://repository.upenn.edu/asc_papers/43/) is the one I would reach for when you have more than two raters, missing judgments, or different measurement levels. The point is not to impress anyone with a coefficient. The point is to find the part of the rubric that your team is still interpreting three different ways.
-
-## Fatigue is the quiet way eval quality collapses
-
-This is the part teams keep under-budgeting because it looks boring until it breaks. The recent [annotation quality survey](https://aclanthology.org/2024.cl-3.1/) is blunt about it: guideline quality, adjudication, reviewer setup, and annotator management all shape the final data quality. In practice, I would shorten sessions, rotate harder examples through calibration meetings, and watch disagreement rate over time, not just average score. If disagreement spikes late in a shift, that is an operations signal, not a character flaw.
-
-## Use humans where automation cannot protect the SLA
-
-I would not pay humans to label what a parser can reject in milliseconds. Keep automated checks for deterministic constraints, and spend human time on usefulness, safety judgment in ambiguous cases, tone, and close preferences between candidate answers. If a release can change revenue, safety, or support load, I want a blinded sample with at least two calibrated raters before I trust the number enough to ship.
+- Use people for subjective, ambiguous, and comparative judgments—not checks a parser can settle.
+- Separate rubric dimensions and choose pass/fail, anchored scores, or pairwise review for the decision.
+- Treat agreement and fatigue as quality signals to investigate, not proof that the labels are correct.

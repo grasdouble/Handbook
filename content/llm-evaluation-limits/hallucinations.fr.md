@@ -1,26 +1,25 @@
+Un assistant de support peut inventer un numéro de commande, citer une règle inexistante ou présenter une explication probable comme un fait établi. Le mot **hallucination** désigne couramment une réponse fausse ou non étayée, présentée comme une réponse, comme dans le [guide hallucinations d’OpenAI](https://cookbook.openai.com/articles/hallucinations). Le terme peut sembler mystérieux ; en pratique, il s’agit d’un problème de fiabilité prévisible. Une formulation fluide et un ton assuré ne constituent pas des preuves.
 
-Vous demandez une source, le modèle en invente une, et vous ne vous en rendez compte que lorsque le titre de l’article ne mène nulle part. C’est souvent là que les débutants arrêtent de confondre réponse bien tournée et preuve. Une **hallucination** est une réponse qui a l’air sûre d’elle mais qui est fausse, non étayée ou inventée, ce qui correspond à la manière dont OpenAI décrit le problème dans son [guide hallucinations](https://cookbook.openai.com/articles/hallucinations). S’il ne fallait garder qu’une règle, je prendrais celle-ci : une formulation fluide est un signal de style, pas un signal de vérité.
+## Un texte plausible n’est pas un savoir vérifié
 
-## Pourquoi ça arrive
+Un modèle de langage est entraîné à prédire les prochains **tokens**, de petites unités de texte comme des mots ou des signes de ponctuation. Le [papier GPT-3](https://arxiv.org/abs/2005.14165) décrit cet objectif. Il n’intègre pas de vérificateur de faits et ne garantit pas que le modèle reconnaîtra les informations manquantes. Si un ticket indique que le client a renvoyé un casque sans préciser le statut du remboursement, le modèle peut tout de même affirmer que le remboursement a été effectué. Cette affirmation peut être fausse ; même si elle se révélait exacte, le ticket ne l’étayait pas.
 
-Un grand modèle de langage est entraîné à prédire les prochains **tokens**, c’est-à-dire de petits morceaux de texte comme des mots ou de la ponctuation. Le [papier GPT-3](https://arxiv.org/abs/2005.14165) reste une source primaire claire pour comprendre cet objectif d’entraînement. Ce que cet objectif ne contient pas saute vite aux yeux : il n’y a pas de vérificateur de faits intégré. Le modèle apprend des régularités de langage, pas le réflexe de s’arrêter pour vérifier une affirmation dans le monde extérieur.
+Les prompts vagues, le manque de contexte, les détails spécialisés et les informations qui évoluent favorisent les compléments non étayés. Le modèle peut aussi mal interpréter les preuves fournies. C’est pourquoi lui demander d’« être exact » ou de « bien réfléchir » ne remplace pas la vérification.
 
-C’est pour ça que je ne traite pas les hallucinations comme des bugs rares. Je les traite comme un mode d’échec normal d’un système conçu d’abord pour produire du texte plausible. Si le prompt est flou, si le contexte est mince, ou si la question demande des faits exacts, le modèle peut combler le vide avec quelque chose de statistiquement probable au lieu de quelque chose de vrai.
+## Rapprocher les affirmations des preuves
 
-Je garde le mot « hallucination » parce qu’il parle à tout le monde, mais je refuse de le rendre plus mystérieux qu’il ne l’est. La plupart du temps, c’est juste une erreur ordinaire portée par un ton trop assuré.
+Fournissez à l’assistant une source faisant autorité lorsque la réponse dépend des données actuelles d’un compte ou d’une politique. La génération augmentée par récupération, ou RAG, retrouve des documents pertinents à utiliser par le modèle ; le [papier sur le RAG](https://arxiv.org/abs/2005.11401) décrit cette méthode. Des outils externes peuvent interroger un système de référence, comme l’explique la [documentation tool use d’Anthropic](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview). Ni la récupération ni un appel d’outil ne garantissent l’exactitude : le passage peut être hors sujet, périmé ou mal interprété, et l’outil peut renvoyer des données incomplètes.
 
-## Ce qui la réduit vraiment
+Demandez au système de distinguer les faits des suppositions et de signaler quand la source ne répond pas à la question. Vérifiez ensuite les affirmations importantes dans le passage cité ou le système de référence ; une citation indique où contrôler, elle ne prouve rien à elle seule. Pour le ticket ci-dessus, « Le client indique avoir renvoyé le casque ; le statut du remboursement n’est pas précisé » respecte les preuves. Si une recherche de retours distincte est disponible, consultez ce registre avant de signaler un remboursement.
 
-Les solutions banales sont celles auxquelles je fais le plus confiance. Donnez au modèle un contexte fiable. Demandez-lui de citer le passage qu’il utilise. Quand l’exactitude compte, branchez-le à des systèmes capables d’aller chercher l’information au lieu de deviner. La documentation [tool use docs](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) d’Anthropic montre comment un modèle peut appeler des outils externes, et le [papier RAG](https://arxiv.org/abs/2005.11401) explique la génération augmentée par récupération, une approche où le modèle répond à partir de documents retrouvés plutôt qu’à partir de sa seule mémoire.
+## Évaluer tout le workflow
 
-Je testerais aussi le flux de travail au lieu d’admirer trois bons exemples. Le [guide evals](https://platform.openai.com/docs/guides/evals) d’OpenAI défend l’idée de vérifier un système sur des tâches représentatives, et c’est important parce que les hallucinations se cachent souvent dans les cas qu’on a oublié de tester.
+Testez des cas représentatifs avec des informations manquantes, contradictoires, périmées et à jour. Évaluez si les affirmations importantes sont étayées, si l’assistant s’abstient en l’absence de preuves et s’il consulte la bonne source. Le [guide evals d’OpenAI](https://platform.openai.com/docs/guides/evals) recommande d’évaluer des tâches représentatives au lieu de s’appuyer sur quelques démonstrations réussies. Classez les échecs par cause : la recherche peut échouer même si la génération est prudente, et la génération peut inventer des détails malgré un contexte pertinent.
 
-Ce que je ne ferais pas, en revanche, c’est traiter la formulation du prompt comme le remède principal. De meilleurs prompts aident, mais ils ne transforment pas un générateur de texte en témoin fiable.
+Pour vous exercer, choisissez une réponse et classez chaque affirmation factuelle comme étayée, contredite ou non résolue à partir de ses sources. Le critère de réussite : les affirmations non résolues restent nuancées ou sont vérifiées ailleurs avant toute action. Si une erreur peut affecter l’accès, l’argent, la sécurité ou un engagement client, exigez une vérification plutôt que de vous fier à l’assurance du modèle.
 
-## Comment je réagirais face à une réponse suspecte
+## À retenir
 
-Je ne demanderais pas : « Est-ce que c’est une hallucination ? » Cette question est trop molle pour aider. Je poserais des questions plus serrées : quelles affirmations doivent être vérifiées ? Lesquelles sont appuyées par une source citée ? Lesquelles dépendent d’informations à jour ? Lesquelles relèvent d’une reformulation produite de mémoire par le modèle ?
-
-Ensuite, je rapprocherais la réponse des preuves. Demandez des passages cités. Demandez que l’incertitude soit formulée clairement. Demandez de séparer les faits, les hypothèses et les questions ouvertes. Si l’enjeu est élevé, traitez la première réponse comme un brouillon et vérifiez-la en dehors du modèle.
-
-Si vous voulez une prochaine étape, reprenez une réponse que vous étiez prêt à croire et contrôlez chaque affirmation factuelle ligne par ligne. Mon seuil est simple : si le coût d’une erreur est élevé, une sortie non vérifiée n’est pas acceptable.
+- Une réponse plausible peut être fausse ou non étayée ; l’assurance ne prouve pas sa véracité.
+- La récupération et les outils apportent des preuves, mais leurs résultats restent à vérifier.
+- Testez les informations manquantes ou contradictoires et exigez une vérification quand l’enjeu est important.

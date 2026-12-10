@@ -1,50 +1,34 @@
+N’utilisez plusieurs représentations que si les tests montrent que le retrieval ordinaire rate régulièrement un passage précis et utile parce que la requête et le document expriment la même idée différemment. Cette leçon suit un assistant support en lecture seule qui recherche des guides de connexion datés et distingue deux conceptions souvent regroupées sous « RAG multi-vecteurs ».
 
-La recherche à vecteur unique a l'air bête après ton cinquième quasi-échec en production. La phrase existe, l'évaluateur la surligne, pourtant l'embedding du chunk se fait noyer par le texte voisin et n'arrive jamais dans le prompt. Le RAG multi-vecteur sert à corriger exactement ce raté-là. Si ton jeu d'évaluation ne montre pas ce motif, laisse tomber.
+## Distinguer les deux conceptions
 
-La vraie ligne de fracture est architecturale. [ColBERT](https://github.com/stanford-futuredata/ColBERT) conserve une matrice d'embeddings au niveau des tokens pour chaque passage et score avec une interaction tardive plus MaxSim, donc les correspondances étroites survivent au lieu d'être moyennées. [ColBERTv2](https://aclanthology.org/2022.naacl-main.272/) réduit l'empreinte mémoire de 6 à 10x, mais le chemin de serving reste plus lourd. Plus de vecteurs, plus de pression mémoire, une recherche plus coûteuse, et des revues d'incident plus pénibles quand le rappel baisse.
+Le retrieval à interaction tardive, illustré par [ColBERT](https://github.com/stanford-futuredata/ColBERT), conserve des vecteurs au niveau des tokens pour un passage et met en correspondance les représentations de la requête et du passage avec plus de finesse qu’un seul vecteur agrégé. Il peut préserver des correspondances locales exactes, mais demande davantage de stockage ainsi qu’un chemin de scoring et de serving spécialisé. [ColBERTv2](https://aclanthology.org/2022.naacl-main.272/) rapporte une réduction de 6 à 10 fois de l’empreinte par rapport à son prédécesseur ; cette comparaison propre à l’article ne garantit pas que chaque déploiement sera compact ou rapide. Le [guide ColBERT de Qdrant](https://qdrant.tech/documentation/fastembed/fastembed-colbert/) présente l’interaction tardive après une première sélection de candidats.
 
-C'est pour ce coût supplémentaire que je sépare deux patterns que beaucoup mélangent paresseusement. Le premier est la vraie interaction tardive. Le second est l'indexation multi-représentation au niveau applicatif : plusieurs vecteurs enfants pour un même document parent, par exemple un résumé, des questions synthétiques et le passage d'origine. Le [guide ColBERT de Qdrant](https://qdrant.tech/documentation/fastembed/fastembed-colbert/) dit l'essentiel sans détour : l'interaction tardive achète de la précision, mais elle sert souvent mieux après une première shortlist dense, parce que la vitesse et la mémoire se dégradent vite.
-
-Voilà le schéma minimal que je veux voir dans la tête des équipes avant qu'elles codent ça :
+L’indexation multi-représentation au niveau applicatif est différente : elle indexe plusieurs représentations enfants d’un parent, comme le passage d’origine, un court résumé ou des questions synthétiques. Une requête peut correspondre à un enfant alors qu’elle manque l’embedding du passage. Cette méthode peut améliorer la couverture des candidats en cas d’écart de formulation, mais des représentations supplémentaires peuvent aussi attirer des résultats trompeurs. Elles aident au retrieval, mais ne sont pas des preuves : récupérez et affichez le passage source daté avant de générer une réponse.
 
 ```mermaid
 flowchart LR
-    A[Document parent] --> B[Découpage en chunks]
-    B --> C[Embedding du résumé]
-    B --> D[Embeddings des chunks]
-    B --> E[Embeddings de questions hypothétiques]
-    C --> F[Retrieval multi-index]
+    A[Source document] --> B[Split into passages]
+    B --> C[Passage vector]
+    B --> D[Summary vector]
+    B --> E[Question vector]
+    C --> F[Search representations]
     D --> F
     E --> F
-    F --> G[Fusion et déduplication par parentId]
-    G --> H[Reranking]
-    H --> I[Contexte final]
+    F --> G[Group hits by parent]
+    G --> H[Fetch source passages]
+    H --> I[Rank evidence]
 ```
+Le schéma montre le parcours parent-enfants d’une indexation multi-représentation au niveau applicatif.
 
-Quand j'utilise le pattern le moins cher, je rends le contrat parent-enfant impossible à ignorer :
+## Préserver la source et mesurer le compromis
 
-```ts
-type ChildVector = {
-  childId: string;
-  parentId: string;
-  kind: 'passage' | 'summary' | 'question';
-  embedding: number[];
-  text: string;
-};
+Chaque hit enfant doit pointer vers un identifiant parent stable, un type de représentation et un emplacement source. Regroupez les hits dupliqués d’un parent, sans supposer que le meilleur hit enfant rend tout le parent pertinent. Récupérez le passage source exact — avec juste assez de contexte voisin pour l’interpréter — puis reclassez ces preuves selon la question support. Par exemple, un ticket synthétique indiquant « la connexion bloque après le SSO » peut correspondre à une question générée sur la « connexion fédérée » ; l’assistant doit répondre à partir du vrai guide daté, et non de la question générée.
 
-async function retrieveParentDocs(query: string) {
-  const childHits = await multiVectorIndex.search(query, { topK: 30 });
-  const grouped = groupBy(childHits, (hit) => hit.parentId);
+Comparez cette méthode à une référence mono-vecteur sur les mêmes requêtes annotées. Cherchez une hausse des passages pertinents récupérés et des réponses étayées, tout en suivant la latence, le stockage, les doublons parent et les hits enfants écartés lors du regroupement. La documentation sur les [multivecteurs Qdrant](https://qdrant.tech/documentation/concepts/vectors/#multivectors) et les embeddings de [Vespa](https://docs.vespa.ai/en/embedding.html) décrit les considérations de stockage et de serving. Si corriger les limites de chunks, les filtres de métadonnées, le retrieval hybride ou le reranking résout le manque, préférez ces changements plus simples. Ajoutez des représentations seulement si le gain de couverture mesuré justifie le coût d’indexation et de revue. Gardez la recherche en lecture seule ; une personne confirme les changements importants.
 
-  return Object.values(grouped)
-    .map((hits) => scoreParent(hits))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 6);
-}
-```
+## À retenir
 
-Ce `parentId` est l'endroit où les équipes se mentent le plus. Un excellent hit enfant ne sert à rien si la génération ne voit que ce fragment. Réhydrater le parent complet règle la perte de contexte, mais remet aussi du bruit dans le prompt. Je choisis la fenêtre d'expansion à partir du SLA, pas par goût esthétique. En conformité, une fenêtre parent plus large se défend ; en recherche support, le plus souvent non.
-
-L'index exige aussi une observabilité que les systèmes mono-vecteur esquivent souvent. Les [multivecteurs de Qdrant](https://qdrant.tech/documentation/concepts/vectors/#multivectors) permettent de stocker plusieurs vecteurs par point, et [Vespa](https://docs.vespa.ai/en/embedding.html) montre la même réalité côté serving : dès que tu indexes des tableaux de textes dans des tenseurs multi-vecteurs, la mémoire grimpe et la latence d'ingestion peut monter aussi. Surveille donc le nombre moyen de vecteurs enfants par parent, la latence p95 de retrieval, le taux d'écrasement par `parentId`, et la part des hits enfants qui disparaissent après agrégation parent. Si tu ne sais pas expliquer ces quatre métriques pendant un incident, tu n'es pas prêt pour ce pattern.
-
-Ma règle est simple : j'adopte le RAG multi-vecteur seulement quand la recherche mono-vecteur rate encore des passages étroits et à forte valeur après avoir corrigé le chunking, les filtres de métadonnées, la recherche hybride et le reranking. Si tu n'échoues pas sur des preuves exactes et un rappel serré, c'est de la complexité gaspillée. Si ton budget de latence est déjà tendu, c'est probablement le mauvais choix même quand le gain qualité a l'air réel.
+- L’interaction tardive au niveau des tokens et les représentations enfants multiples sont deux conceptions différentes.
+- Les identifiants parents doivent mener aux passages sources ; résumés et questions générés ne sont pas des preuves.
+- N’ajoutez des vecteurs que si des tests représentatifs montrent un gain utile face à un retrieval plus simple.

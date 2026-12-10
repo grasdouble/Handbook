@@ -1,34 +1,20 @@
+A support assistant finds a useful sign-in guide, but it belongs to another locale or describes a retired product release. In this lesson, you will choose metadata that makes source, date, and access constraints enforceable before ranking begins.
 
-You ship the answer, the chunk looks perfect, and support still sends you the screenshot. The usual suspect is “bad embeddings.” Mine usually were not bad. The retriever was pulling the right topic from the wrong audience, the wrong locale, or a retired version.
+## Store facts retrieval can use
 
-That is why I treat metadata as the first gate, not a nice extra. [Pinecone filters](https://docs.pinecone.io/guides/search/filter-by-metadata) let you narrow search results with metadata, [Qdrant filtering](https://qdrant.tech/documentation/concepts/filtering/) is built around boolean conditions on payload, [Weaviate filters](https://weaviate.io/developers/weaviate/search/filters) combine vector search with structured constraints, and [pgvector](https://github.com/pgvector/pgvector) lets you keep normal SQL predicates next to vector similarity. Different engines, same lesson: similarity should rank candidates after your constraints have already cut the search space.
+Start with the questions your system must answer: which product, locale, audience, document type, and effective version is eligible for this request? A compact record might include `documentId`, `sourceUrl`, `locale`, `product`, `audience`, `version`, `effectiveAt`, and `visibility`. Keep fields consistent and controlled; an unreviewed string such as `internal-ish` is hard to filter reliably. Avoid storing large blobs or fields nobody will filter, sort, display, or retain by. Metadata should describe a source and its use, not duplicate its whole text.
 
-I keep metadata boring and enforceable: `audience`, `locale`, `docType`, `product`, `version`, `visibility`, `publishedAt`. I skip fields nobody will query consistently. Big blobs cost storage, slow update jobs, and push teams toward ad hoc JSON instead of stable filters. I also keep `topK` conservative because [OpenAI rate limits](https://platform.openai.com/docs/guides/rate-limits) make ingestion and retrieval budgets painfully real when you need to re-embed a large corpus after a schema change.
+The filter is a boundary, not a relevance score. For an internal support request, first require the internal audience, the requested locale, and the applicable sign-in product and effective date; only then should dense or lexical similarity rank eligible chunks. Apply equivalent access conditions to every retrieval branch, including both sides of a hybrid search. Filtering after results have been combined can expose an ineligible passage to later processing. The [Pinecone metadata-filter guide](https://docs.pinecone.io/guides/search/filter-by-metadata), [Qdrant filtering](https://qdrant.tech/documentation/concepts/filtering/), [Weaviate filters](https://weaviate.io/developers/weaviate/search/filters), and [pgvector](https://github.com/pgvector/pgvector) show different ways to express structured conditions alongside search.
 
-Before wiring retrieval, I write the filter contract I expect the store to honor.
+Metadata is not proof that retrieved text is safe or authoritative. Keep the source URL, revision, and date with each chunk so a human can check its provenance. Never place passwords, API keys, or the contents of a real support ticket in metadata. Retrieved text can still contain hostile instructions; [OWASP's prompt-injection guidance](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) makes clear that retrieval does not remove that risk.
 
-```ts
-type ChunkMetadata = {
-  audience: 'public' | 'internal'; // access boundary
-  locale: 'en' | 'fr'; // request locale
-  docType: 'guide' | 'faq' | 'api'; // retrieval slice
-  product: 'search' | 'billing' | 'security'; // domain filter
-  version: string; // example: 2026-05
-  publishedAt: string; // ISO date for freshness checks
-};
+## Test the filter contract
 
-const results = await vectorStore.search({
-  query: userQuestion,
-  topK: 5, // enough recall without flooding the prompt
-  filter: {
-    audience: 'public',
-    locale: userLocale,
-    product: 'billing',
-    publishedAt: { gte: '2026-01-01' }, // exclude stale docs
-  },
-});
-```
+Create a read-only synthetic ticket in English about signing in. Put two sample guide revisions in a test collection: one currently effective internal guide and one retired or wrong-locale guide. The expected result is not a guessed score: it is that the ineligible guide is absent from the candidate set, even if its wording matches the question closely. Also test a request for the other locale and verify that the eligible source changes accordingly. This checks the filter contract independently of embedding quality.
 
-That filter usually does more for answer quality than another round of prompt tuning. It also does security work: keep internal or retired content out before it ever reaches the model. I still assume retrieved text can carry hostile instructions, because [OWASP prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) is explicit that RAG improves relevance, not immunity.
+Before adding a field, state which filter, display, ranking, or retention rule needs it and who owns its values. Set `publishedAt` or `effectiveAt` with an unambiguous date format and define what happens when the date is missing; do not silently treat an unknown version as current. Keep `topK` separate from metadata design: returning fewer candidates cannot repair a filter that admits the wrong audience. If a metadata schema changes, update the ingestion mapping and retrieval filters together, then verify old records are migrated or deliberately excluded. A small, stable contract is easier to audit than an expanding set of loosely defined tags.
 
-My cutoff is simple: if a metadata field cannot justify its storage cost with a real filter, ranking rule, or retention job this sprint, I do not index it yet.
+## Key takeaways
+- Filter access, locale, product, and effective version before ranking.
+- Keep metadata compact, controlled, and traceable to a source revision.
+- Test that an ineligible but textually similar guide never enters the candidate set.

@@ -64,31 +64,29 @@ describe('prepare-content', () => {
     const contentRoot = await fixture();
     const { library, guides } = await buildLibrary(contentRoot);
 
-    expect(library).toEqual({
-      categories: [
-        {
-          id: 'category-a',
-          title: { fr: 'Catégorie', en: 'Category' },
-          catalogs: [
-            {
-              id: 'catalog-a',
-              title: { fr: 'Catalogue', en: 'Catalog' },
-              description: { fr: 'Description', en: 'Description' },
-              guides: [
-                {
-                  id: 'published',
-                  title: { fr: 'Publié', en: 'Published' },
-                  description: { fr: 'Desc fr', en: 'Desc en' },
-                  tags: ['llm'],
-                  difficulty: 'beginner',
-                  publishedAt: '2026-01-01',
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    });
+    expect(library.categories).toEqual([
+      {
+        id: 'category-a',
+        title: { fr: 'Catégorie', en: 'Category' },
+        catalogs: [
+          {
+            id: 'catalog-a',
+            title: { fr: 'Catalogue', en: 'Catalog' },
+            description: { fr: 'Description', en: 'Description' },
+            guides: [
+              {
+                id: 'published',
+                title: { fr: 'Publié', en: 'Published' },
+                description: { fr: 'Desc fr', en: 'Desc en' },
+                tags: ['llm'],
+                difficulty: 'beginner',
+                publishedAt: '2026-01-01',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
     expect(guides).toEqual({
       'catalog-a/published': { fr: 'Published fr\n', en: 'Published en\n' },
     });
@@ -155,6 +153,24 @@ describe('prepare-content', () => {
     await writeFile(libraryPath, JSON.stringify(library));
 
     await expect(buildLibrary(contentRoot)).rejects.toThrow(/reserved.*guides/i);
+  });
+
+  it('rejects a path that links to a draft lesson', async () => {
+    const contentRoot = await fixture();
+    const libraryPath = path.join(contentRoot, 'library.json');
+    const library = JSON.parse(await readFile(libraryPath, 'utf8'));
+    library.learningPaths = [
+      {
+        id: 'introduction',
+        topicId: 'category-a',
+        title: { fr: 'Introduction', en: 'Introduction' },
+        description: { fr: 'Introduction', en: 'Introduction' },
+        lessons: ['catalog-a/published', 'catalog-a/draft'],
+      },
+    ];
+    await writeFile(libraryPath, JSON.stringify(library));
+
+    await expect(buildLibrary(contentRoot)).rejects.toThrow(/unpublished lesson: catalog-a\/draft/);
   });
 
   it('clears stale generated results and writes only the new library and published guide texts', async () => {

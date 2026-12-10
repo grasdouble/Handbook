@@ -1,50 +1,25 @@
+The support assistant has dated sign-in guides, a read-only synthetic ticket, and a rule that a person confirms consequential account changes. Where should searchable vectors and document details live? This lesson explains what a vector database does, when it helps, and when an existing database or simpler search is enough.
 
-Your RAG demo looks smart until it answers with the right paragraph from the wrong customer, the wrong language, or last month's version. When that happens, I do not blame embeddings first. I blame storage, because retrieval breaks the moment filters, deletes, and updates feel bolted on.
+## What the store contains
 
-I pick a vector database by operational friction, not by benchmark screenshots. If a team already runs [pgvector](https://github.com/pgvector/pgvector), I would start there because vectors stay next to the relational data, backups, and permissions you already operate. I move to [Qdrant filters](https://qdrant.tech/documentation/concepts/filtering/) when filtered retrieval is the product and I want a store built around payload filtering instead of retrofitting it. I only reach for [Pinecone serverless](https://docs.pinecone.io/guides/index-data/indexing-overview) when the team genuinely wants a managed surface and accepts the extra bill that comes with it. [Weaviate filters](https://weaviate.io/developers/weaviate/search/filters) are the option I look at when the search API shape already matches the product and I want less glue code.
+An embedding model turns each selected text chunk into a vector. A retrieval system needs to associate that vector with a stable record ID and useful metadata, such as document, language, date, and access scope. A vector database stores or indexes vectors and supports nearest-neighbor search; products commonly also keep payload fields and, depending on configuration, the text or a reference to it. The [OpenAI embeddings guide](https://platform.openai.com/docs/guides/embeddings) explains the vectors, while [Qdrant’s filtering guide](https://qdrant.tech/documentation/concepts/filtering/) illustrates why metadata is part of retrieval rather than decoration.
 
-The part people skip is the unglamorous part. Can you upsert the same chunk without creating duplicates? Can you filter by tenant, language, and version in one query? Can you delete a document cleanly when a policy page changes? If those answers are vague, the database is already taxing your retrieval quality.
+For the support assistant, the stored record should let the system retrieve the approved recovery passage, tell whether it is current, and retain its source. Storing only a vector without a reliable link to the document makes a result difficult to inspect. Updating or deleting a source also needs to update the searchable record; otherwise an expired instruction may remain a candidate.
 
-| DB       | Index Types                                           | Filtering                                                 | Deployment                                        | Best For                                                                              |
-| -------- | ----------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Pinecone | Managed ANN indexes behind a hosted service           | Solid metadata filters, but inside a managed box          | Fully managed cloud                               | Teams that want the least ops work and accept a vendor bill for it                    |
-| Weaviate | HNSW plus hybrid search features                      | Strong structured filters and expressive query API        | Managed or self-hosted                            | Products that want semantic search plus a richer API surface out of the box           |
-| Qdrant   | HNSW with payload-aware search                        | Excellent payload filtering, very retrieval-centric       | Managed or self-hosted                            | Multi-tenant or filter-heavy retrieval where filtering quality is part of the product |
-| pgvector | IVFFlat or HNSW inside Postgres                       | Whatever SQL and JSONB can express, which is often enough | Self-hosted Postgres or existing managed Postgres | Teams that already trust Postgres and want vectors next to transactional data         |
-| Chroma   | Lightweight local vector indexes                      | Basic metadata filters                                    | Local-first and developer-friendly                | Prototypes, notebooks, and small systems where speed of setup matters most            |
-| Milvus   | IVF, HNSW, DiskANN, and other large-scale ANN options | Good metadata filtering, tuned for bigger search systems  | Self-hosted or managed via Zilliz Cloud           | High-scale workloads that justify a dedicated vector stack                            |
+## Choose the simplest fit
 
-Before debating vendors for weeks, this is the SQL shape I would ship first on Postgres.
+If the organization already operates PostgreSQL and the retrieval workload is modest, [pgvector](https://github.com/pgvector/pgvector) lets vectors live beside relational records. Normal SQL can keep the document ID, version, and other metadata together, and [PostgreSQL’s JSONB indexing documentation](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING) describes indexing structured metadata. This can reduce the number of systems to operate, but it does not remove the need to measure retrieval quality or manage index and update behavior.
 
-```sql
-create extension if not exists vector;
+A dedicated vector service may make sense when vector search, filtering, write volume, or operational isolation needs its own capacity and workflows. Compare actual requirements rather than assuming any one product is best: [Qdrant](https://qdrant.tech/documentation/concepts/filtering/), [Weaviate](https://weaviate.io/developers/weaviate/search/filters), and [Pinecone](https://docs.pinecone.io/guides/index-data/indexing-overview) document different ways of handling retrieval and metadata. A small prototype can use an in-memory index; for a small collection of exact labels or ticket IDs, a relational or lexical index may be enough. A vector database is storage and search infrastructure, not a RAG system by itself.
 
-create table knowledge_chunks (
-  id uuid primary key,
-  tenant_id text not null, -- security boundary for multi-tenant retrieval
-  document_id text not null,
-  chunk_index integer not null,
-  content text not null,
-  metadata jsonb not null default '{}'::jsonb,
-  embedding vector(1536) not null -- replace 1536 with your model dimension
-);
+## Keep filters and updates correct
 
-create index knowledge_chunks_embedding_idx
-on knowledge_chunks using hnsw (embedding vector_cosine_ops);
+Record metadata such as language and document date helps narrow candidates, but access control is a security boundary. Restrict results to records the current user is authorized to see before any content reaches the model; do not rely on a prompt asking the model to ignore restricted results. Test update and deletion paths as well as insertions: a revised recovery guide should replace or supersede the old version predictably, with provenance preserved for review.
 
-create index knowledge_chunks_metadata_idx
-on knowledge_chunks using gin (metadata jsonb_path_ops);
+The model should see only authorized, current passages and a read-only synthetic ticket when needed. It may explain the instructions, but a human confirms an account change. If embeddings must be recomputed after a model or source change, plan that ingestion work and check provider [rate limits](https://platform.openai.com/docs/guides/rate-limits); do not assume the database refreshes vectors automatically.
 
-select id, document_id, chunk_index, content
-from knowledge_chunks
-where tenant_id = $2 -- current tenant or workspace
-  and metadata @> '{"language":"en","version":"2026-05"}'
-order by embedding <=> $1 -- $1 is the query embedding
-limit 5; -- top-k before reranking or prompt assembly
-```
+## Key takeaways
 
-That shape works because [OpenAI embeddings](https://platform.openai.com/docs/guides/embeddings) make the model dimension explicit, and [JSONB indexing](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING) keeps metadata filters practical instead of turning them into table scans. I treat `tenant_id` as a security boundary, not convenience metadata. If one query path can skip it, you built a leak path.
-
-The cost trap usually sits outside the database. Re-embedding a large corpus is an API job, so check your provider's [rate limits](https://platform.openai.com/docs/guides/rate-limits) before you launch a backfill that stalls halfway through.
-
-My rule is simple: start with pgvector if you already trust Postgres and your retrieval can stay healthy with one vector index plus one metadata index. Move to a dedicated vector database when filtered search, write volume, or operational isolation turns into weekly pain. If you spend more time nursing the storage layer than improving relevance, that is the threshold where a specialized system starts earning its cost.
+- A vector database stores or indexes vectors and supports similarity retrieval; it is not the whole RAG pipeline.
+- Start with infrastructure you can operate if it meets filtering, update, and retrieval needs.
+- Keep permissions, dates, source links, and deletion behavior correct before grounding answers.

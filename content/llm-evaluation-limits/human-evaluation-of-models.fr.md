@@ -1,45 +1,27 @@
+Certains échecs n’apparaissent pas dans un contrôle de schéma. Une réponse peut sembler plausible tout en paraissant accusatrice, en masquant une inconnue ou en laissant le prochain agent de support sans consigne claire. L’évaluation humaine sert à juger ces aspects et à choisir laquelle de deux réponses imparfaites aide le mieux la personne concernée.
 
-Quand un dashboard a l'air rassurant mais que les tickets support disent encore "la réponse était techniquement juste et pourtant inutile", tu as un problème d'évaluation humaine. Les contrôles automatisés excellent pour attraper un schéma cassé ou un appel d'outil manquant. Ils sont beaucoup moins bons pour attraper le ton, la préférence comparative et cette forme de mauvaise réponse qui agace un vrai utilisateur en trente secondes.
+## Définir ce que les annotateurs doivent juger
 
-Si ça te frustre, c'est normal. Tu ne rates pas une métrique secrète. Tu arrives simplement à l'endroit de la qualité où il faut encore des humains.
+Imaginez deux résumés d’un ticket où un client dit avoir résilié son abonnement, mais constate un nouveau prélèvement de renouvellement. L’un affirme que la résiliation est effective ; l’autre rapporte le prélèvement et laisse le statut de résiliation à vérifier. Un évaluateur ne devrait pas simplement choisir la phrase la plus élégante. La grille doit poser des questions distinctes : les faits énoncés sont-ils étayés, l’incertitude est-elle claire, le relais est-il utile, le ton est-il respectueux ? Une grille précise transforme un désaccord en indice sur ce qui manque de clarté.
 
-## Écris la grille avant d'agrandir l'équipe
+Rédigez et testez les consignes avant d’agrandir l’équipe. Le [guide d’évaluation humaine de Hugging Face](https://github.com/huggingface/evaluation-guidebook/blob/main/contents/human-evaluation/using-human-annotators.md) recommande de concevoir les consignes de façon itérative et d’estimer la qualité. Le [guide qualité de Human Signal](https://docs.humansignal.com/guide/quality) considère également la revue, l’arbitrage et le suivi de l’accord comme des étapes du travail. Fournissez des exemples de réussite claire, d’échec clair et de cas limite ; discutez-en avant de collecter des labels à grande échelle.
 
-Si la grille est floue, ajouter plus d'annotateurs achète juste une confusion plus bruyante. Le [guidebook HF](https://github.com/huggingface/evaluation-guidebook/blob/main/contents/human-evaluation/using-human-annotators.md) recommande de consacrer un vrai temps à la conception des consignes, à l'annotation itérative et à l'estimation de qualité, et [Human Signal](https://docs.humansignal.com/guide/quality) martèle le même point côté opérationnel : revue, arbitrage et suivi de l'accord font partie du travail, pas du nettoyage après coup. Je partirais sur une grille plus étroite que ce que la plupart des équipes veulent. Sépare la factualité, l'utilité, la sécurité et le ton pour que le désaccord dise enfin ce qui casse.
+## Choisir un format de notation adapté
 
-Quand une équipe se perd, je dessine la boucle avant de toucher au dashboard :
+Utilisez réussite/échec pour une exigence non négociable, comme la divulgation d’une information privée de compte. Un [item Likert](https://www.qualtrics.com/experience-management/research/likert-scales/) avec des ancres peut suivre une seule dimension, comme l’utilité, à condition de définir les extrêmes et le milieu. Ne demandez pas aux annotateurs de fusionner exactitude, ton et exhaustivité dans une seule note.
 
-```mermaid
-flowchart TD
-  A[Définir la grille] --> B[Calibrer sur des exemples communs]
-  B --> C[Notation en aveugle]
-  C --> D[Vérifier l'accord]
-  D --> E[Arbitrer les désaccords]
-  E --> F{Release ou reprise}
-  F -->|Release| G[Suivre la dérive]
-  F -->|Reprise| A
-```
+Si la décision de mise en production consiste à choisir la réponse que vous montreriez vraiment, utilisez une comparaison pairwise à l’aveugle. Le [modèle de Bradley–Terry](https://www.jstor.org/stable/2334029) peut résumer les préférences sur de nombreuses comparaisons, mais n’en explique pas la raison ; conservez la grille et une justification courte. La revue pairwise demande plus de jugements que la notation d’une réponse, réservez-la donc aux choix serrés ou importants.
 
-## Choisis le format qui colle à la décision produit
+## Traiter les désaccords comme une information
 
-Si tu veux juste un tri rapide sur une seule dimension, un [item Likert](https://www.qualtrics.com/experience-management/research/likert-scales/) convient tant que chaque question mesure une seule chose et que les ancres sont explicites. Si la vraie question de release est "quelle sortie est-ce que je montrerais vraiment à un utilisateur", je passerais tôt à une comparaison pairwise de style [Bradley-Terry](https://www.jstor.org/stable/2334029). Ça coûte plus cher par exemple, mais ça donne souvent un signal plus propre que de faire semblant que des annotateurs peuvent défendre la différence entre un 3 et un 4 toute la journée sans dériver.
+Les statistiques d’accord décrivent la cohérence, pas la vérité. Le [kappa de Cohen](https://doi.org/10.1177/001316446002000104) sert souvent à deux annotateurs qui attribuent des catégories ; l’[alpha de Krippendorff](https://repository.upenn.edu/asc_papers/43/) accepte plusieurs annotateurs, des labels manquants et différents niveaux de mesure. Aucun de ces coefficients ne prouve que la grille est valide. Examinez les exemples interprétés différemment, clarifiez les consignes ambiguës et arbitrez les décisions qui influencent une mise en production.
 
-Quand je dois trancher vite, c'est ce tableau de compromis que j'utilise :
+Préservez aussi la qualité en gérant la fatigue. La [synthèse sur la qualité de l’annotation](https://aclanthology.org/2024.cl-3.1/) décrit l’influence des consignes, de l’organisation des revues, de l’arbitrage et de la gestion des annotateurs sur les labels. Limitez les sessions, réintroduisez des exemples de calibration et suivez les désaccords au fil d’une session ; leur hausse en fin de séance peut signaler une fatigue ou des critères confus, pas des personnes négligentes.
 
-| Format    | Idéal pour                                    | Ce que tu gagnes                                                | Ce que ça coûte                                                         | Ce que je choisirais                                         |
-| --------- | --------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Pass/fail | Contraintes dures de sécurité ou de politique | Décisions rapides et escalade claire                            | Cache les presque ratés                                                 | Mon défaut pour les contraintes non négociables              |
-| 1-5 ancré | Tri sur une seule dimension                   | Suivi de tendance peu coûteux                                   | Les annotateurs compressent le milieu et lisent les ancres différemment | Bien pour trier une file, pas pour décider une mise en ligne |
-| Pairwise  | Préférence de type release ou non             | Signal de préférence plus propre avec moins de fausse précision | Plus de comparaisons et un débit plus lent                              | Mon choix quand deux sorties sont proches                    |
+Pour vous exercer, demandez à deux évaluateurs de noter indépendamment le même petit lot de réponses à des tickets. L’objectif n’est pas un accord parfait : chacun doit pouvoir expliquer les désaccords à l’aide de la grille, puis améliorer toute consigne interprétée différemment.
 
-## Traite l'accord comme un diagnostic
+## À retenir
 
-Un gros chiffre d'accord n'est pas une médaille. Le [kappa de Cohen](https://doi.org/10.1177/001316446002000104) reste le choix classique pour deux annotateurs sur des labels nominaux. L'[alpha de Krippendorff](https://repository.upenn.edu/asc_papers/43/) est celui que je prendrais dès qu'il y a plus de deux annotateurs, des jugements manquants ou plusieurs niveaux de mesure. Le but n'est pas d'impressionner qui que ce soit avec un coefficient. Le but est de trouver la partie de la grille que ton équipe interprète encore de trois façons différentes.
-
-## La fatigue est la façon discrète dont la qualité s'écroule
-
-C'est la partie que les équipes sous-budgetent sans cesse parce qu'elle a l'air ennuyeuse jusqu'au moment où elle casse tout. La récente [synthèse qualité annotation](https://aclanthology.org/2024.cl-3.1/) est très claire : la qualité des consignes, l'arbitrage, l'organisation de la revue et la gestion des annotateurs façonnent directement la qualité finale des données. En pratique, je raccourcirais les sessions, je ferais tourner les exemples les plus durs dans des réunions de calibration, et je suivrais le taux de désaccord dans le temps, pas seulement la note moyenne. Si le désaccord grimpe en fin de session, c'est un signal d'exploitation, pas un défaut de caractère.
-
-## Mets des humains là où l'automatisation ne protège pas le SLA
-
-Je ne paierais pas des humains pour labelliser ce qu'un parseur peut rejeter en quelques millisecondes. Garde les contrôles automatisés pour les contraintes déterministes, et réserve le temps humain à l'utilité, au jugement de sécurité dans les cas ambigus, au ton et aux préférences serrées entre deux réponses candidates. Si une release peut toucher le revenu, la sécurité ou la charge support, je veux un échantillon en aveugle avec au moins deux annotateurs calibrés avant de faire assez confiance au chiffre pour livrer.
+- Faites appel à des personnes pour les jugements subjectifs, ambigus et comparatifs, pas pour les contrôles qu’un parseur peut trancher.
+- Séparez les dimensions de la grille et choisissez un format adapté à la décision.
+- Traitez l’accord et la fatigue comme des signaux à examiner, pas comme une preuve que les labels sont justes.

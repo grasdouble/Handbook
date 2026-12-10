@@ -1,32 +1,20 @@
+An internal assistant summarizes sign-in tickets from dated product documents, but staff still need consistent wording and structure. If that behavior is genuinely missing from a capable base model, LoRA is one way to adapt it; it does not make changing product facts current. Learn what this specific method trains and when it is a better fit than changing prompts or retrieval.
 
-You want a model that speaks your domain better, then full fine-tuning immediately blows up the budget: huge checkpoints, expensive GPUs, and training runs where one bad experiment wastes real money. That is the moment where I stop dreaming about perfect control and reach for LoRA first.
+## LoRA is a specific PEFT method
 
-LoRA comes from the [original paper](https://arxiv.org/abs/2106.09685): freeze the base model, inject small trainable low-rank matrices into selected layers, and update only those. The practical win is the part I care about: training gets cheaper, most of the base model stays untouched, and you ship an adapter instead of a whole new checkpoint. For most product teams, that trade-off is the one worth testing first.
+[LoRA](https://arxiv.org/abs/2106.09685) freezes the base model and adds trainable low-rank matrices to selected weight transformations. Instead of updating a full weight matrix, it learns a lower-rank update often written as `ΔW = B × A`, where the adapter rank controls the dimensions of the factors. Training therefore updates fewer parameters than full fine-tuning, and the learned adapter can be stored separately from the base. [PEFT's LoRA reference](https://huggingface.co/docs/peft/package_reference/lora) documents configuration such as rank and target modules.
 
-My recommendation is simple: pick LoRA before full fine-tuning unless you already know the base model is close enough and you have the budget to retrain much more of it. The current [PEFT LoRA docs](https://huggingface.co/docs/peft/package_reference/lora) also make an important detail explicit: `target_modules` can be inferred for known architectures, but unknown ones still need you to set them deliberately. I prefer being explicit once evals matter, because silent defaults are a bad surprise when you are comparing runs.
+The target modules depend on the architecture. A setting copied from a Llama-like example may not match another model; check the model's module names and the library guidance rather than assuming that a configuration was applied as intended. A smaller rank is not automatically better, and a larger rank does not guarantee better results. Dataset quality, training setup, and evaluation remain important. LoRA is one member of the broader PEFT category, not another name for all parameter-efficient fine-tuning.
 
-The trap I fell into early was thinking LoRA makes dataset quality less important. It does not. Bad examples still teach bad behavior, only faster and more cheaply. The second trap is pushing rank too high because you are nervous about underfitting. A large adapter can still overfit hard, so I start small, keep evals close, and only spend more parameters when the misses are consistent.
+## Choose what should be learned
 
-When I want a baseline that is cheap enough to iterate on, I start here.
+Use LoRA only when a repeatable behavior is missing after prompt design and retrieval have been considered. For example, an adapter might teach a consistent format for a support summary. Keep frequently changing troubleshooting facts in dated product documents retrieved at request time instead of trying to bake them into weights. Keep training and evaluation data separate; use synthetic, read-only sign-in tickets, and require a person to confirm any consequential account change.
 
-```python
-from peft import LoraConfig, TaskType, get_peft_model
+The [Transformers Trainer documentation](https://huggingface.co/docs/transformers/trainer) covers a common training interface. If the frozen base model is too large for available memory, [bitsandbytes quantization](https://huggingface.co/docs/transformers/quantization/bitsandbytes) can be considered separately, subject to model, accelerator, and backend support. Quantizing the base is not the same step as learning a LoRA adapter. Likewise, an adapter does not by itself guarantee lower inference latency or eliminate all deployment memory costs.
 
-lora_config = LoraConfig(
-    r=16,  # adapter rank, start small before scaling up
-    lora_alpha=32,  # common first scaling choice for r=16
-    lora_dropout=0.05,  # useful regularization on smaller datasets
-    target_modules=["q_proj", "v_proj"],  # good first pass for many Llama-like decoder models
-    bias="none",  # default, and usually the least surprising option
-    task_type=TaskType.CAUSAL_LM,
-)
+Checkpoint: write down one behavior the adapter should change and one fact it must not memorize. A checkable answer might be “format the summary consistently” and “retrieve the current sign-in instructions from the dated product document.” Evaluate the base and adapted model on the same held-out cases for factual support, structure, uncertainty, and safe boundaries. If the base already meets the objective, an adapter adds lifecycle work without solving a demonstrated problem.
 
-model = get_peft_model(base_model, lora_config)
-model.print_trainable_parameters()
-```
-
-If the frozen model still barely fits, I reach for [bitsandbytes quantization](https://huggingface.co/docs/transformers/quantization/bitsandbytes) next so the base weights load in 8-bit or 4-bit precision instead of forcing a bigger machine. The usual [Trainer flow](https://huggingface.co/docs/transformers/trainer) still works after that, which is why LoRA is the shortcut I recommend when the real bottleneck is iteration speed, not academic purity.
-
-One more shortcut: do not spray adapters across every projection just because one example repo did. PEFT can auto-select modules for common architectures, but once you care about reliable comparisons, I would rather start with the attention projections that matter for the model family, run task evals, and expand only when the failures point to missing capacity. That keeps cost down and makes the next experiment easier to explain.
-
-My decision rule is boring on purpose: if LoRA with clean data and targeted evals still misses badly, I do not blame LoRA first. I check the base model choice, then whether retrieval, tools, or prompt work would solve the problem with less risk. Full fine-tuning is the move I keep for the cases where those cheaper levers have already failed.
+## Key takeaways
+- LoRA is a specific low-rank adaptation method within the larger PEFT category.
+- Use it to learn a stable behavior, not as a substitute for retrieval of changing product facts.
+- Confirm the target modules and compare the adapted model on held-out support cases.

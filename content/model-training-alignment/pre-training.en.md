@@ -1,87 +1,32 @@
 
-You do a neat fine-tuning run, the eval looks decent, and the model still blanks on the vocabulary your field uses every day. I have seen people blame prompting at that point, but the trap is earlier: if the base model never absorbed your language patterns during pre-training, you are asking later stages to compensate for missing exposure.
+Pretraining gives a language model broad statistical exposure; it does not teach a dependable support policy or guarantee that a fact is current. This lesson’s objective is to recognize when domain language exposure is the problem, rather than asking training to repair missing or outdated knowledge.
 
-## Pre-training is where the model buys its reflexes
+## What pretraining learns
 
-Pre-training is where a model learns the broad statistical structure of text from raw corpora. The objective can look almost boring, like next-token prediction in [GPT-3](https://arxiv.org/abs/2005.14165), but that stage is where vocabulary familiarity, style range, multilingual balance, and a big chunk of latent world knowledge get shaped.
+During pretraining, a model learns to predict text from a large corpus. The next-token objective described in [GPT-3](https://arxiv.org/abs/2005.14165) builds broad patterns of vocabulary, grammar, style, and associations. It can make later adaptation easier when a field’s language is underrepresented, but predicting a plausible sentence is not the same as verifying it. The model has no built-in guarantee that a memorized policy is recent, licensed for reuse, or true.
 
-That is why I treat pre-training as the place where you buy reflexes, not polish. If the base model has weak priors for your domain, no amount of polite prompting will fully rescue it. You can steer later, but you are still steering what the model already learned to notice.
+The [Chinchilla study](https://arxiv.org/abs/2203.15556) also cautions against equating more parameters with better learning: results depend on the balance of model size, data, and compute. [BloombergGPT](https://arxiv.org/abs/2303.17564) illustrates one domain-oriented training approach, not a reason to feed private support records into a general corpus.
 
-## Cleaner data beats bigger headlines
+## A support example
 
-The easy mistake is to imagine pre-training as a brute-force race for more tokens. The [Chinchilla](https://arxiv.org/abs/2203.15556) result is the correction I keep coming back to: under a fixed compute budget, many big models were simply undertrained, and better performance came from scaling data with model size instead of only inflating parameters.
+Imagine an internal assistant helping staff answer a synthetic sign-in ticket. A dated product article says that single sign-on is available on the Enterprise plan; a read-only ticket says the user has Pro. Pretraining on general language may help the model understand terms such as SSO, plan, and sign-in. It cannot establish whether that article is still current, determine whether this particular workspace qualifies, or authorize a plan change.
 
-If I had to choose between a slightly smaller model trained on cleaner, more diverse, deduplicated text and a larger model trained on noisy web sludge, I would take the cleaner corpus almost every time. You usually get fewer weird repetitions, less brittle transfer, and less accidental memorization.
+At answer time, the assistant should receive the approved, dated article as context, identify the source date, and treat the ticket as read-only. A human confirms any consequential change. If the model does not know the domain vocabulary even when given reliable context, language exposure may be a real gap. If it knows the words but ignores the article or makes an unsupported promise, that is a different behavior or grounding problem.
 
-That is also why domain pre-training can pay off. [BloombergGPT](https://arxiv.org/abs/2303.17564) is a good example: mixing large general corpora with a serious domain corpus improved finance tasks without wrecking general performance. My bias here is clear: if the gap is domain vocabulary, feed the model better text before you ask it to follow better instructions.
+## Test exposure without leaking the answer
 
-## Start with continued pre-training, not a moonshot
+For a domain-adaptation study, use only text that is licensed and approved for training. Prefer synthetic or properly de-identified material; minimize retention, remove secrets, and deduplicate. [Carlini and colleagues](https://arxiv.org/abs/2012.07805) demonstrate why memorization and extraction deserve attention. Keep a held-out evaluation set out of the training corpus, and test both domain language and general capability so that a narrow gain does not hide a regression.
 
-Full pre-training is a company-scale bill. Continued pre-training is the practical first move when the gap is really about language exposure: legal phrasing, biomedical syntax, support logs, or niche document formats that barely appear on the open web. The [Transformers docs](https://huggingface.co/docs/transformers/en/tasks/language_modeling) show the same underlying move as ordinary causal language modeling; you change the corpus, not the objective.
+Perplexity can indicate whether a model predicts held-out text more readily, but it does not prove that support answers are accurate or safe. Compare task-level results on held-out synthetic tickets, using the same dated references, and have reviewers check source use, uncertainty, and whether the assistant avoids acting on the ticket. If current facts are the gap, retrieving approved documents at response time is often more direct than trying to store them in model weights; see [RAG](https://arxiv.org/abs/2005.11401) and the [Transformers language-modeling guide](https://huggingface.co/docs/transformers/en/tasks/language_modeling).
 
-If you want to test that hypothesis cheaply, start with a tiny run and watch whether perplexity and downstream evals move together.
+## Choose the right stage
 
-This is the smallest experiment I would run before approving a larger budget.
+Pretraining is a costly way to improve broad language exposure, not a shortcut for changing response format or following a human-approval rule. For those behavior goals, supervised fine-tuning may teach a repeated response pattern; preference methods address choices among candidate responses. Neither makes stale product knowledge current. The [InstructGPT work](https://arxiv.org/abs/2203.02155) is an example of later instruction and preference training, distinct from broad pretraining.
 
-```python
-from datasets import load_dataset
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    DataCollatorForLanguageModeling,
-    Trainer,
-    TrainingArguments,
-)
+Before funding domain pretraining, ask whether approved data can close a measured language gap and whether retrieval, prompting, or a smaller supervised adaptation would answer the actual need. If the answer is unclear, first define a held-out test and compare the cheaper alternatives.
 
-model_name = "distilgpt2"
-dataset = load_dataset("text", data_files={"train": "domain-corpus.txt"})
+## Key takeaways
 
-tokenizer = AutoTokenizer.from_pretrained(model_name)
-tokenizer.pad_token = tokenizer.eos_token
-
-
-def tokenize(batch):
-    return tokenizer(
-        batch["text"],
-        truncation=True,
-        max_length=512,  # keep the probe run cheap and comparable
-    )
-
-
-train_dataset = dataset["train"].map(
-    tokenize,
-    batched=True,
-    remove_columns=["text"],
-)
-
-model = AutoModelForCausalLM.from_pretrained(model_name)
-collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
-
-args = TrainingArguments(
-    output_dir="artifacts/pretraining-check",
-    per_device_train_batch_size=4,  # start small to estimate memory cost
-    gradient_accumulation_steps=8,  # raise effective batch size cheaply
-    learning_rate=2e-5,  # gentle rate for continued pre-training
-    num_train_epochs=1,  # enough to detect signal before overspending
-    logging_steps=20,
-    save_strategy="no",  # avoid filling disk during a probe run
-    report_to="none",
-)
-
-trainer = Trainer(
-    model=model,
-    args=args,
-    train_dataset=train_dataset,
-    data_collator=collator,
-)
-
-trainer.train()
-```
-
-## Do not use pre-training to fix a behavior problem
-
-When the gap is mostly behavioral, pre-training is usually the expensive wrong tool. If you need better answer formatting, stronger instruction following, or fresher facts with provenance, [InstructGPT](https://arxiv.org/abs/2203.02155) and [RAG](https://arxiv.org/abs/2005.11401) point to cheaper levers: tune behavior, or retrieve knowledge at generation time, instead of trying to bake everything into weights.
-
-Security and cost are where people get reckless. [Carlini et al.](https://arxiv.org/abs/2012.07805) showed that large language models can leak memorized training examples, including personal data. So before you even discuss GPUs, I would require a written story for licensing, consent, deduplication, retention, and evaluation. If that story is vague, I would not greenlight the run.
-
-Decision rule: pay for continued pre-training only when evals show a domain-knowledge or language-exposure gap that prompting, instruction tuning, or RAG cannot close at lower cost.
+- Pretraining learns broad text patterns, not a current product policy.
+- Use approved data and held-out task evaluations; perplexity alone is not enough.
+- Retrieve dated facts and keep consequential changes under human review.

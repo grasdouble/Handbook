@@ -1,43 +1,32 @@
+À la fin de cette leçon, vous devriez pouvoir décrire comment un LLM génératif transforme une entrée en réponse. Imaginons qu’un assistant de support rédige une réponse à un ticket concernant une réinitialisation de mot de passe refusée. Un modèle auto-régressif ne produit pas toute la réponse en une seule étape cachée : il prédit et ajoute le token suivant à plusieurs reprises jusqu’à l’arrêt de la génération.
 
-Un chatbot vous répond en quelques secondes, donc l'idée qui vient naturellement est simple : il a compris votre question, puis il a rédigé sa réponse. Si vous débutez avec les LLM, je vous conseille d'abandonner cette image assez vite, parce qu'elle crée l'essentiel de la confusion. Le modèle mental le plus sûr est plus simple : un LLM est une machine de prédiction qui devine sans cesse le morceau de texte suivant.
+## Du texte d’entrée aux scores du prochain token
 
-### Tout commence par un découpage du texte
+Un tokenizer convertit la demande en identifiants de tokens que le modèle peut traiter. Un modèle de génération de texte utilise ces représentations et le contexte disponible pour calculer des scores pour les tokens suivants possibles. La [présentation des tokenizers par Hugging Face](https://huggingface.co/docs/transformers/tokenizer_summary) décrit l’étape texte-vers-tokens ; la [documentation GPT-2](https://huggingface.co/docs/transformers/model_doc/gpt2) donne un exemple concret de modèle de langage causal.
 
-Cela pose un premier problème. Un modèle ne travaille pas directement sur des phrases brutes, donc il transforme d'abord votre prompt en **tokens**, de petits morceaux de texte créés par un **tokenizer**, l'outil qui découpe le texte en éléments comme des mots entiers, des morceaux de mots ou de la ponctuation. Les [docs tokenizer](https://huggingface.co/docs/transformers/tokenizer_summary) expliquent pourquoi ce découpage en sous-morceaux est utile, et les [docs GPT-2](https://huggingface.co/docs/transformers/model_doc/gpt2) décrivent les modèles de type GPT comme des systèmes qui prédisent le mot suivant à partir des mots précédents.
-
-### Puis il fait une supposition, pas un brouillon complet
-
-Une fois que vous voyez ce découpage en tokens, la réponse qui arrive mot après mot paraît déjà moins magique. Un modèle de langage **causal**, c'est-à-dire un modèle qui ne peut regarder que les tokens précédents pendant la génération, lit les tokens déjà présents, estime quel token devrait venir ensuite, ajoute ce choix, puis recommence. Le [papier Transformer](https://arxiv.org/abs/1706.03762) d'origine décrit le mécanisme de masquage qui force chaque position à dépendre seulement des positions précédentes.
-
-### Pourquoi il peut sembler sûr de lui et se tromper quand même
-
-C'est le point que je ferais retenir en premier à un débutant : le modèle optimise une suite plausible, pas la vérité. C'est pour cela qu'une réponse très propre peut quand même être fausse, un échec qu'OpenAI détaille dans son [papier OpenAI](https://openai.com/index/why-language-models-hallucinate/). Si vous gardez en tête « token probable suivant » au lieu de « expert caché », beaucoup de comportements étranges deviennent soudain plus logiques.
-
-### D'où vient la part de hasard
-
-Vous pouvez encore vous demander pourquoi le même prompt peut produire des formulations différentes. Pendant la génération, le système peut prendre le token le plus probable ou échantillonner parmi plusieurs candidats, et le [guide de génération](https://huggingface.co/docs/transformers/main/en/generation_strategies) montre ces choix en pratique. Un réglage important est la **température**, c'est-à-dire le paramètre qui rend cet échantillonnage plus prudent ou plus audacieux : une température basse est plus stable, une température haute est plus risquée. Pour un usage débutant, je choisirais une température basse dès que l'exactitude compte plus que le style.
-
-Le moyen le plus rapide que je connaisse pour rendre ces réglages concrets, c'est de comparer les grandes options de décodage côte à côte.
-
-| Stratégie / réglage                      | Ce que ça fait                                            | Ce que vous gagnez                              | Ce que vous risquez                              | Quand je l'utiliserais                                                                   |
-| ---------------------------------------- | --------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Décodage glouton                         | Prend toujours le token suivant le plus probable          | Sortie stable et reproductible                  | Formulation plate et erreurs locales fréquentes  | Extraction, classification, ou tâches très cadrées                                       |
-| Température basse                        | Accentue l'écart de probabilité entre les premiers tokens | Réponses plus cohérentes                        | Peut devenir rigide et répétitif                 | Prompts où la précision passe avant le style                                             |
-| Température plus haute + échantillonnage | Pioche dans un ensemble plus large de tokens plausibles   | Plus de variété et de créativité                | Plus de dérive et plus de risque d'hallucination | Brainstorming ou exploration de style                                                    |
-| Top-k / top-p                            | Réduit le groupe de candidats avant l'échantillonnage     | De la variété sans tomber dans le chaos complet | Plus de réglages à ajuster                       | Quand le glouton est trop raide mais que l'échantillonnage libre part dans tous les sens |
-
-### La boucle de génération en un coup d'œil
+Dans un modèle **causal**, un masque empêche chaque position d’utiliser des tokens futurs. Pendant la génération, le modèle s’appuie sur le prompt et sur les tokens déjà produits pour estimer ce qui pourrait suivre. Une règle de décodage choisit le candidat le mieux noté ou échantillonne parmi les candidats admissibles. Le comportement dépend de réglages comme la température ou un filtre de candidats ; ils modifient le choix, pas les informations dont le modèle dispose. Le [papier Transformer d’origine](https://arxiv.org/abs/1706.03762) décrit le masque causal comme un élément du décodeur. D’autres formes de Transformers peuvent utiliser d’autres masques d’attention : « Transformer » ne signifie donc pas toujours « causal ».
 
 ```mermaid
 flowchart TD
-  A["Prompt reçu"] --> B["Tokenizer\n(texte → tokens)"]
-  B --> C["Modèle lit les tokens existants"]
-  C --> D["Prédit le token suivant\n(distribution de probabilités)"]
-  D --> E["Échantillonnage\n(température, top-k…)"]
-  E --> F["Token ajouté à la séquence"]
-  F --> G{Token de fin\natteint ?}
-  G -- Non --> C
-  G -- Oui --> H["Réponse finale"]
+  A[Texte de la demande] --> B[Tokenizer crée les identifiants]
+  B --> C[Le modèle lit le contexte disponible]
+  C --> D[Scores des candidats suivants]
+  D --> E[Le décodage choisit un token]
+  E --> F[Ajout du token à la séquence]
+  F --> G{Condition d’arrêt atteinte ?}
+  G -->|Non| C
+  G -->|Oui| H[Texte généré renvoyé]
 ```
+Le schéma montre la boucle répétée de prédiction du prochain token dans une génération auto-régressive.
 
-Ma règle est simple : quand une question devrait avoir une seule bonne réponse, traitez le modèle comme une machine à brouillon et vérifiez l'affirmation vous-même.
+## La boucle s’arrête, mais ne vérifie pas la réponse
+
+La génération peut s’arrêter à un token de fin, à une séquence d’arrêt configurée ou à une limite de sortie. Une limite peut couper une phrase ou un résultat structuré ; l’application doit donc distinguer une réponse terminée d’une réponse tronquée. En streaming, du texte partiel peut apparaître avant la fin du modèle : ne le traitez pas comme une réponse définitive.
+
+Pour le ticket de support, le modèle peut produire un brouillon convaincant qui invente une solution ou oublie que les e-mails de réinitialisation arrivent déjà. Il optimise une suite plausible, sans vérifier de lui-même l’état du compte ni les règles de support. Fournissez des sources pertinentes dans le contexte, exigez un format clair au besoin et validez les affirmations ou actions à partir de données fiables. Le [guide OpenAI sur les hallucinations des modèles de langage](https://openai.com/index/why-language-models-hallucinate/) explique pourquoi fluidité et fiabilité factuelle sont deux objectifs différents.
+
+## À retenir
+
+- Un modèle de langage causal prédit un token, l’ajoute et recommence jusqu’à une condition d’arrêt.
+- Les réglages de décodage modifient le choix des tokens ; ils n’apportent pas les preuves manquantes.
+- Une réponse terminée ou fluide doit quand même être vérifiée si ses affirmations comptent.

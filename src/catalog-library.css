@@ -153,37 +153,19 @@
   letter-spacing: -0.035em;
 }
 
-.catalog-section-copy p {
-  margin: 0.25rem 0 0;
-  color: var(--handbook-muted);
-  font-size: 0.9rem;
-  line-height: 1.4;
-}
-
-.catalog-more {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  align-self: center;
-  gap: 0.35rem;
-  margin-inline-start: auto;
-  padding-block: 0.35rem;
-  color: var(--library-cyan);
-  font-size: 0.875rem;
-  text-decoration: none;
-}
-
-.catalog-more:hover {
-  text-decoration: underline;
-}
-
 .catalog-grid {
   display: grid;
   gap: 0.8rem;
 }
 
 .catalog-section-wide .catalog-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.featured-path-label {
+  color: var(--library-cyan);
+  font-size: 0.85rem;
+  font-weight: 650;
 }
 
 .catalog-feature-card {
@@ -353,22 +335,6 @@
   font-weight: 650;
 }
 
-@media (min-width: 66rem) {
-  .catalog-section-wide:first-child .catalog-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .catalog-section-wide .catalog-section-copy {
-    display: flex;
-    align-items: center;
-    gap: 1.15rem;
-  }
-
-  .catalog-section-wide .catalog-section-copy p {
-    margin: 0;
-  }
-}
-
 @media (min-width: 50rem) {
   .catalog-section:not(.catalog-section-wide) .catalog-feature-card {
     display: grid;
@@ -392,6 +358,10 @@
 }
 
 @media (max-width: 49.99rem) {
+  .catalog-section-wide .catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .catalog-hero {
     padding-inline: clamp(1rem, 4vw, 2rem);
   }
@@ -431,7 +401,8 @@
     object-position: center;
   }
 
-  .catalog-sections {
+  .catalog-sections,
+  .catalog-section-wide .catalog-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -479,6 +450,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.path-lesson-list {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 45rem;
+  margin-block-start: 1rem;
 }
 
 .catalog-detail-list .guide-card {

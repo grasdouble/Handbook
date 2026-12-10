@@ -1,51 +1,25 @@
+After this lesson, you should be able to choose a model approach by the output a task requires. Consider a support ticket that says password-reset emails arrive, but the new password is rejected. The right first model depends on whether the team needs a route, a score, similar past cases, or a written reply—not on which model name sounds newest.
 
-You open one AI tool and see “classifier.” You open another and see “LLM,” short for **large language model**. A third promises “multimodal reasoning.” It feels like shopping in a hardware store where every box is labeled in a language you do not speak yet. The fastest way to calm that down is not to memorize model names. It is to ask one question first: what kind of output do you actually need?
+## Start with a measurable answer
 
-### Start With The Output
+If the output is one category from a known set—such as “billing,” “login,” or “other”—the task is **classification**. With labeled examples, a supervised classifier learns to predict those labels; [Google’s classification overview](https://developers.google.com/machine-learning/crash-course/classification) explains the basic setup. If the output is a number, such as an estimated wait time, **regression** may fit. It learns from examples with measured numeric outcomes ([Google’s regression lesson](https://developers.google.com/machine-learning/crash-course/linear-regression)). Both approaches need representative training data and a way to measure errors.
 
-If you need a model to choose a label such as “spam” or “not spam,” you are in **classification**. Google defines classification as predicting which class, meaning category, an example belongs to ([Google classification](https://developers.google.com/machine-learning/crash-course/classification)). If you need a number such as a price or delivery time, you are in **regression**, which predicts a numerical value from data ([Google regression](https://developers.google.com/machine-learning/crash-course/linear-regression)).
+If tickets have no labels and the goal is to discover recurring groups, **clustering** can organize similar examples for human review ([Google’s clustering overview](https://developers.google.com/machine-learning/clustering/overview)). A cluster is a pattern to inspect, not automatically a correct category or decision.
 
-Both usually sit inside **supervised learning**, which means the model learns from examples that already include the right answer. If I had clean labeled data and a clear success metric, I would start here before touching a generative model. It is cheaper, easier to debug, and usually easier to explain.
+## Separate search from writing
 
-### What If You Do Not Have The Right Answers Yet?
+An **embedding model** converts content into a vector—a list of numbers useful for comparing similarity. A support system can embed the ticket and search a collection of help articles for passages with related meaning. It returns vectors or matches, not a customer-ready explanation. The [Google embeddings lesson](https://developers.google.com/machine-learning/crash-course/embeddings/video-lecture) introduces this representation.
 
-Sometimes you have data but no labels, which means nobody has tagged each example with the correct category. Then you move to **unsupervised learning**. The most common beginner example is **clustering**, which groups similar unlabeled examples together ([Google clustering](https://developers.google.com/machine-learning/clustering/overview)).
+A **generative model**, such as a large language model (LLM), produces text or another open-ended output. It can use the retrieved passages to draft a response, but retrieval and generation are separate steps: a relevant match does not prove the passage is correct, and a fluent draft does not prove it followed the passage. Keep the source visible and verify the proposed answer.
 
-That solves one problem, but not the next one. Real datasets can have too many **dimensions**, meaning too many numerical features to compare comfortably. **Embeddings** are compact numerical representations that place similar things closer together in a smaller space, which is why they are so useful for search and recommendations ([Google embeddings](https://developers.google.com/machine-learning/crash-course/embeddings/video-lecture)).
+Other model families address different jobs. **Reinforcement learning** trains behavior through actions and rewards in an environment; [AlphaGo’s research paper](https://www.nature.com/articles/nature16961) is a well-known example. An **image-generation model** produces images. A **multimodal model** can process or produce more than one data type, such as text and images; the [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models) describes examples across modalities. These labels describe capabilities and training approaches, not a single mutually exclusive taxonomy.
 
-### What If The System Must Learn By Trial And Error?
+## Make the choice against the task
 
-Some problems are less like sorting email and more like learning a game. In **reinforcement learning**, or **RL**, the model improves by taking actions and receiving rewards or penalties. The classic mental picture is a player getting points for good moves. DeepMind’s [AlphaGo](https://www.nature.com/articles/nature16961) is the famous example: it learned Go through reinforcement learning and self-play rather than from a neat table of correct answers.
+For the password ticket, a fixed team destination suggests classification; an estimated response time suggests regression; finding similar cases suggests embeddings; writing a tailored reply suggests a generator. A product may combine these components, but each should have its own evaluation: routing accuracy, retrieval relevance, or whether the draft is faithful and useful. Start with the narrowest approach that can meet the objective, then add a generative model only when the task needs open-ended language.
 
-I would not reach for RL unless the task truly is interactive, because it is much harder to train and evaluate than basic supervised learning.
+## Key takeaways
 
-### When Do Generative And Multimodal Models Matter?
-
-If the job is to produce new text, images, or audio, you are in **generative AI**. A **multimodal** model goes one step further and handles more than one kind of data, such as text plus image, in the same system. Google’s [Gemini docs](https://ai.google.dev/gemini-api/docs/models) describe models that work across text, images, audio, and video, which is the practical beginner meaning of multimodal.
-
-This is where the hype lives, but I would treat it as a last stop, not a default. If your task has one right answer that you can score, a classifier or regressor is usually the saner first bet.
-
-If I had to translate all that theory into actual product choices, this is the comparison table I would keep nearby:
-
-| Model type                  | What it outputs                                                     | Typical inputs                                                 | Example use cases                                              |
-| --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
-| Classification model        | One label from a fixed set                                          | Structured features, text, or signals paired with known labels | Spam detection, fraud flags, ticket routing                    |
-| Regression model            | One numerical value                                                 | Historical examples with measurable outcomes                   | Price estimation, delivery-time prediction, demand forecasting |
-| Clustering model            | Groups or segments                                                  | Unlabeled examples described by comparable features            | Customer segmentation, anomaly grouping, dataset exploration   |
-| Embedding model             | A numerical vector                                                  | Text, images, or other content you want to compare by meaning  | Semantic search, recommendations, deduplication                |
-| Text generation model (LLM) | New text                                                            | Prompts, instructions, conversation history, documents         | Drafting, summarization, rewriting, extraction with guardrails |
-| Image generation model      | New images                                                          | Text prompts, reference images, style cues                     | Concept art, marketing visuals, mockups                        |
-| Multimodal model            | Text, structured answers, or actions grounded in several modalities | A mix of text, images, audio, or video                         | Image Q&A, document understanding, visual agents               |
-
-Here is a summary of the six families to keep the full picture in view:
-
-| Family                 | Output type               | Concrete example      | When to choose                                                         |
-| ---------------------- | ------------------------- | --------------------- | ---------------------------------------------------------------------- |
-| Classification         | Discrete label            | Spam filter           | The answer is one category from a fixed set                            |
-| Regression             | Numerical value           | Price estimate        | The answer is a continuous number                                      |
-| Clustering             | Groups                    | Customer segmentation | No labels, you are looking for hidden structure                        |
-| Embeddings             | Numerical vector          | Semantic search       | Similarity, recommendation, dimension reduction                        |
-| Reinforcement learning | Action in an environment  | AlphaGo               | The task is interactive with rewards and penalties                     |
-| Generative AI          | New text, image, or audio | ChatGPT, DALL-E       | The output is open-ended and cannot be scored against one right answer |
-
-My threshold is simple: if success can be measured with a clear correct answer, start with classification or regression; only jump to a generator when the job is truly open-ended.
+- Choose by required output: label, number, group, similarity match, or new content.
+- Embeddings retrieve or compare related items; a generative model writes an answer.
+- A combined system still needs separate checks for each component’s job.

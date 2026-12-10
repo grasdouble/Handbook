@@ -1,29 +1,23 @@
+N’utilisez l’expansion de requête que si l’évaluation montre que la formulation du personnel masque régulièrement un passage support pertinent au retrieval. Cette leçon suit un ticket synthétique de connexion, en lecture seule, et explique comment des reformulations peuvent ajouter des candidats sans devenir des preuves.
 
-Ton retriever a l'air cassé quand un utilisateur tape "le login bloque après le SSO" et que le chunk utile dit "timeout d'authentification pendant une redirection fédérée". Si ce décalage de formulation continue d'éjecter le bon chunk du jeu de candidats, je ne touche pas d'abord au générateur. Je corrige le rappel côté retrieval avec de l'expansion de requête.
+## Confirmer un écart de formulation
 
-La première décision consiste à vérifier que tu as vraiment un problème de rappel. Si le chunk gagnant apparaît déjà quelque part dans le top 10, l'expansion te fait surtout dépenser plus. La réécriture de requête sert à combler un écart de formulation, pas à corriger un mauvais ordre des résultats. Les moteurs de recherche managés proposent déjà [query rewrite](https://learn.microsoft.com/en-us/azure/search/semantic-how-to-query-rewrite) pour ce cas précis.
+Imaginez qu’une personne demande « Pourquoi la connexion bloque après le SSO ? » alors qu’un guide produit daté parle d’un « délai d’expiration de la connexion fédérée ». Vérifiez d’abord si le guide est absent des résultats candidats ou s’il est simplement mal classé. L’expansion peut aider si d’autres formulations font entrer un passage manqué dans l’ensemble candidat ; elle ne corrige pas à elle seule un mauvais classement. Comparez les mêmes requêtes annotées avant et après chaque changement.
 
-Une fois l'échec identifié, je choisis l'expansion la plus légère capable de le corriger. Les [LlamaIndex transforms](https://docs.llamaindex.ai/en/stable/examples/query_transformations/query_transform_cookbook/) montrent bien l'échelle habituelle : une réécriture pour nettoyer la formulation, quelques variantes pour une recherche multi-requêtes, puis des approches plus lourdes quand la langue du corpus reste loin de celle de l'utilisateur. Le [papier HyDE](https://arxiv.org/abs/2212.10496) est le saut que j'utilise avec parcimonie : je demande au modèle une courte réponse hypothétique, j'embed ce texte, puis je lance la recherche à partir de là. Le [papier Query2doc](https://arxiv.org/abs/2303.07678) va dans le même sens, les pseudo-documents peuvent améliorer le rappel, mais seulement quand ce texte supplémentaire reste collé au domaine.
+Commencez par une reformulation qui préserve le symptôme, la version produit et tout code d’erreur exact. Si les preuves révèlent encore un décalage de vocabulaire, essayez un petit nombre de variantes distinctes et fusionnez leurs listes par rang. La [réécriture de requête Azure](https://learn.microsoft.com/en-us/azure/search/semantic-how-to-query-rewrite) et le [livre de recettes de transformations de requêtes LlamaIndex](https://docs.llamaindex.ai/en/stable/examples/query_transformations/query_transform_cookbook/) présentent les approches par réécriture et multi-requêtes. Une fusion par rang comme le [reciprocal rank fusion d’Elastic](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion) évite de considérer les scores de recherches distinctes comme directement comparables.
 
-Quand le décalage de formulation est réel, voilà le pattern que je garde en production :
+## Ajouter une expansion plus forte avec prudence
 
-```ts
-async function expandedSearch(question: string) {
-  const variants = await llm.generate([
-    `Rewrite as an exact search query: ${question}`, // recover precise product terms
-    `Rewrite with likely domain wording: ${question}`, // bridge user language to corpus language
-    `Write a short likely answer paragraph: ${question}`, // HyDE-style synthetic seed
-  ]);
+HyDE demande à un modèle de rédiger un passage hypothétique proche d’une réponse, puis utilise ce texte pour rechercher ; [l’article](https://arxiv.org/abs/2212.10496) étudie cette approche. Query2doc utilise de même du texte pseudo-documentaire pour développer une requête ([article](https://arxiv.org/abs/2303.07678)). Ces méthodes peuvent aider lorsque les mots de l’utilisateur diffèrent fortement du corpus support, mais le texte généré peut introduire des suppositions ou des sujets voisins. Utilisez-le uniquement comme amorce de retrieval. L’assistant doit répondre à partir du vrai passage source daté, et non de la réponse hypothétique ou de la requête générée.
 
-  const queries = dedupe([question, ...variants]).slice(0, 4); // cap model cost and latency
-  const hits = await Promise.all(
-    queries.map((q) => vectorIndex.search(q, { topK: 6 })) // keep fan-out small enough to inspect
-  );
+Limitez le nombre de variantes et de résultats candidats, éliminez les requêtes et passages source répétés, et examinez quelle variante a trouvé chaque passage pertinent. Chaque requête supplémentaire ajoute du travail de recherche et peut ajouter du bruit ou de la latence. Gardez l’exemple de ticket synthétique ; n’envoyez pas de tickets bruts, de données de compte ou de secrets à un modèle d’expansion. Si un environnement approuvé traite de vrais tickets, respectez ses règles de gestion des données. L’expansion ne doit jamais déclencher une modification de connexion ni une autre action importante.
 
-  return reciprocalRankFusion(hits).slice(0, 8); // hand a tight set to reranking or generation
-}
-```
+## Décider si l’étape supplémentaire reste
 
-Je garde cette limite basse volontairement. Chaque reformulation supplémentaire consomme un appel modèle, grignote ton budget de rate limits et augmente le risque de partir sur des sujets voisins. Mets en cache les expansions par requête normalisée, journalise la variante qui récupère réellement le chunk gagnant, et retire les emails, tickets bruts ou secrets avant d'envoyer le texte utilisateur au modèle d'expansion.
+Évaluez le rappel au même seuil, la précision de la liste fusionnée, la fidélité de la réponse et la latence par rapport à la référence sans expansion. Vérifiez que le gain vient de passages source pertinents auparavant manqués, et non d’un plus grand nombre de candidats inutiles ou dupliqués. Si le guide pertinent figurait déjà parmi les candidats, améliorez le classement ; s’il reste absent après quelques reformulations distinctes, examinez le découpage, les métadonnées, la couverture linguistique ou l’index. Ne gardez que l’expansion la plus légère qui apporte un gain utile et reproductible, et faites confirmer toute action support importante par une personne autorisée.
 
-Je fusionne aussi par rang, pas par score brut. La [doc Elastic RRF](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion) l'explique bien : RRF combine plusieurs listes de résultats sans faire semblant que leurs échelles de score racontent la même chose. Mon seuil est simple : si deux à quatre requêtes au total ne font pas entrer les documents ratés dans le jeu de candidats, j'arrête l'expansion et je corrige plutôt le chunking, les métadonnées ou le reranking.
+## À retenir
+
+- Développez une requête pour combler un écart de formulation démontré, pas pour masquer un problème de classement ou d’indexation.
+- Les reformulations et passages hypothétiques sont des entrées de recherche, jamais des preuves support faisant autorité.
+- Comparez qualité du retrieval fusionné et latence à une référence avant de garder l’expansion.

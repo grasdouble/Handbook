@@ -4,20 +4,20 @@
     "en": "Modern Tooling"
   },
   "description": {
-    "fr": "Maîtriser les outils essentiels d'un projet JavaScript moderne : builds rapides avec Vite et gestion de monorepo avec pnpm workspaces",
-    "en": "Master the essential tools of a modern JavaScript project: fast builds with Vite and monorepo management with pnpm workspaces"
+    "fr": "Lancer une interface React avec Vite, puis la relier à un package local avec pnpm workspaces.",
+    "en": "Run a React interface with Vite, then link it to a local package with pnpm workspaces."
   },
   "guides": [
     {
       "id": "vite-tooling",
       "status": "published",
       "fr": {
-        "title": "Vite : le build tool moderne",
-        "description": "Découvrez Vite, ses avantages par rapport à Webpack et comment configurer un projet React/TypeScript avec des variables d'environnement et des alias de chemins."
+        "title": "Lancer et construire une interface avec Vite",
+        "description": "Modifier une interface React en direct, puis vérifier le build prêt à déployer."
       },
       "en": {
-        "title": "Vite: the modern build tool",
-        "description": "Discover Vite, its advantages over Webpack, and how to configure a React/TypeScript project with env variables and path aliases."
+        "title": "Run and build an interface with Vite",
+        "description": "Edit a React interface live, then check the build that is ready to deploy."
       },
       "difficulty": "beginner",
       "tags": [
@@ -30,12 +30,12 @@
       "id": "pnpm-workspaces",
       "status": "published",
       "fr": {
-        "title": "Monorepo avec pnpm workspaces",
-        "description": "Structurer et gérer un monorepo JavaScript/TypeScript avec pnpm workspaces, le protocole workspace, les changesets et les scripts partagés."
+        "title": "Relier deux packages avec pnpm workspaces",
+        "description": "Partager un type entre packages du même dépôt et cibler le bon script avec pnpm."
       },
       "en": {
-        "title": "Monorepo with pnpm workspaces",
-        "description": "Structure and manage a JavaScript/TypeScript monorepo with pnpm workspaces, workspace protocol, changesets and shared scripts."
+        "title": "Link two packages with pnpm workspaces",
+        "description": "Share a type between packages in one repository and run a script in the right package."
       },
       "difficulty": "intermediate",
       "tags": [

@@ -28,26 +28,57 @@ export type Category = {
   catalogs: Catalog[];
 };
 
+export type LearningPath = {
+  id: string;
+  topicId: string;
+  title: LocalizedText;
+  description: LocalizedText;
+  lessons: string[];
+  featured?: boolean;
+};
+
+export type Lesson = { catalogId: string; guide: Guide };
+
 export const categories = publishedLibrary.categories as Category[];
-const catalogs = new Map(
-  categories.flatMap(({ catalogs }) => catalogs.map((catalog) => [catalog.id, catalog])),
+export const learningPaths = publishedLibrary.learningPaths as LearningPath[];
+const pathsById = new Map(learningPaths.map((learningPath) => [learningPath.id, learningPath]));
+const lessonsByReference = new Map<string, Lesson>(
+  categories.flatMap(({ catalogs }) =>
+    catalogs.flatMap(({ id: catalogId, guides }) =>
+      guides.map((guide) => [`${catalogId}/${guide.id}`, { catalogId, guide }] as const),
+    ),
+  ),
 );
+const prerequisites: Readonly<Record<string, string[]>> = publishedLibrary.prerequisites;
+
+export function requireLearningPath(id: string) {
+  const learningPath = pathsById.get(id);
+  if (!learningPath) throw notFound();
+  return learningPath;
+}
+
+export function requireLesson(reference: string): Lesson {
+  const lesson = lessonsByReference.get(reference);
+  if (!lesson) throw notFound();
+  return lesson;
+}
+
+export function pathsForLesson(reference: string) {
+  return learningPaths.filter(({ lessons }) => lessons.includes(reference));
+}
+
+export function prerequisitesForLesson(reference: string) {
+  return Object.hasOwn(prerequisites, reference) ? prerequisites[reference].map(requireLesson) : [];
+}
 const markdown = import.meta.glob<string>('./generated/guides/**/*.md', {
   query: '?raw',
   import: 'default',
 });
 
-export function requireCatalog(id: string): Catalog {
-  const catalog = catalogs.get(id);
-  if (!catalog) throw notFound();
-  return catalog;
-}
-
 export async function loadGuide(language: Language, catalogId: string, guideId: string) {
-  const catalog = requireCatalog(catalogId);
-  const guide = catalog.guides.find(({ id }) => id === guideId);
+  const lesson = requireLesson(`${catalogId}/${guideId}`);
   const loadMarkdown =
     markdown['./generated/guides/' + language + '/' + catalogId + '/' + guideId + '.md'];
-  if (!guide || !loadMarkdown) throw notFound();
-  return { catalog, guide, markdown: await loadMarkdown() };
+  if (!loadMarkdown) throw notFound();
+  return { ...lesson, markdown: await loadMarkdown() };
 }

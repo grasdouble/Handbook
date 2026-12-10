@@ -8,19 +8,19 @@
       },
       "catalogs": [
         "llm-fundamentals",
-        "llm-architecture",
-        "llm-evaluation-limits",
         "prompting-fundamentals",
         "prompting-advanced",
+        "llm-evaluation-limits",
+        "llm-architecture",
         "rag-fundamentals",
         "rag-implementation",
         "rag-advanced",
+        "ai-engineering-practices",
         "agents-fundamentals",
         "agents-orchestration-workflows",
+        "ai-production-operations",
         "model-training-alignment",
-        "model-optimization-deployment",
-        "ai-engineering-practices",
-        "ai-production-operations"
+        "model-optimization-deployment"
       ]
     },
     {
@@ -43,5 +43,66 @@
         "frontend-architecture"
       ]
     }
-  ]
+  ],
+  "learningPaths": [
+    {
+      "id": "ai-llm-introduction",
+      "topicId": "ia-llm",
+      "title": {
+        "fr": "Découvrir l’IA et les LLM",
+        "en": "Discover AI and LLMs"
+      },
+      "description": {
+        "fr": "Suivez un assistant de support pour comprendre ce qu’un modèle de langage peut faire, ce qu’il faut vérifier et ce qui distingue un agent IA. Aucun prérequis en IA.",
+        "en": "Follow a support assistant to learn what a language model can do, what you need to verify, and what makes an AI agent different. No prior AI knowledge required."
+      },
+      "featured": true,
+      "lessons": [
+        "llm-fundamentals/what-is-artificial-intelligence",
+        "llm-fundamentals/ai-machine-learning-and-deep-learning",
+        "llm-fundamentals/what-is-an-llm",
+        "llm-fundamentals/tokens",
+        "llm-fundamentals/context-window",
+        "llm-evaluation-limits/llm-limitations",
+        "agents-fundamentals/what-is-an-ai-agent"
+      ]
+    }
+  ],
+  "catalogLessons": {
+    "llm-fundamentals": [
+      "llm-fundamentals/generative-ai-definition-and-use-cases",
+      "llm-fundamentals/different-types-of-ai-models",
+      "llm-fundamentals/tokenization",
+      "llm-fundamentals/embeddings"
+    ],
+    "agents-fundamentals": [
+      "agents-fundamentals/function-calling",
+      "agents-fundamentals/tool-calling",
+      "agents-fundamentals/agent-memory",
+      "agents-fundamentals/task-planning",
+      "agents-fundamentals/agentic-rag",
+      "agents-fundamentals/autonomous-agents"
+    ]
+  },
+  "prerequisites": {
+    "llm-fundamentals/context-window": ["llm-fundamentals/tokens"],
+    "llm-evaluation-limits/llm-limitations": ["llm-fundamentals/what-is-an-llm"],
+    "llm-fundamentals/generative-ai-definition-and-use-cases": ["llm-fundamentals/what-is-an-llm"],
+    "llm-fundamentals/different-types-of-ai-models": ["llm-fundamentals/ai-machine-learning-and-deep-learning"],
+    "llm-fundamentals/tokenization": ["llm-fundamentals/tokens"],
+    "llm-architecture/how-does-an-llm-generate-text": ["llm-fundamentals/what-is-an-llm", "llm-fundamentals/tokens"],
+    "llm-architecture/attention-mechanism": ["llm-architecture/transformers"],
+    "llm-architecture/generation-parameters": ["llm-architecture/how-does-an-llm-generate-text"],
+    "llm-architecture/temperature": ["llm-architecture/generation-parameters"],
+    "llm-architecture/top-p": ["llm-architecture/generation-parameters"],
+    "llm-architecture/top-k": ["llm-architecture/generation-parameters"],
+    "llm-evaluation-limits/how-to-evaluate-an-ai-response": ["llm-evaluation-limits/llm-limitations"],
+    "llm-evaluation-limits/automated-llm-evaluation": ["llm-evaluation-limits/how-to-evaluate-an-ai-response"],
+    "llm-evaluation-limits/human-evaluation-of-models": ["llm-evaluation-limits/how-to-evaluate-an-ai-response"],
+    "prompting-advanced/chain-of-thought": ["prompting-fundamentals/structure-of-a-good-prompt"],
+    "prompting-advanced/prompt-templates": ["prompting-fundamentals/structure-of-a-good-prompt"],
+    "prompting-advanced/structured-outputs": ["prompting-advanced/json-generation"],
+    "prompting-advanced/output-validation": ["prompting-advanced/structured-outputs"],
+    "agents-fundamentals/function-calling": ["agents-fundamentals/what-is-an-ai-agent"]
+  }
 }

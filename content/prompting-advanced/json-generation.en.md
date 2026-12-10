@@ -1,80 +1,31 @@
+A support ticket says: “I placed one order yesterday. My card was charged twice for $48. I have no receipt for the second charge. Please refund it today.” A model can return something that looks like data without being safe to use. The key is to separate three questions: can you parse it, does it match the expected shape, and is it valid for your business?
 
-Your parser does not fail during the demo. It fails when one polite sentence lands before the first brace and a cron job starts choking on it at 2 a.m.
+## Start with syntax
 
-For that mess, I separate two jobs. If I only need parseable output, I can still ask for JSON or use OpenAI’s [JSON mode](https://platform.openai.com/docs/guides/text-generation#json-mode) with `text.format: { type: 'json_object' }`. That older mode is useful for lightweight extraction, but OpenAI is explicit: it guarantees valid JSON, not schema adherence.
+JSON mode is useful when the immediate need is machine-readable syntax. For example, OpenAI’s [JSON mode](https://platform.openai.com/docs/guides/text-generation#json-mode) asks the model to produce a JSON object; in the Responses API its format is `text.format: { type: 'json_object' }`. A normal instruction such as “return JSON only” can help too, but neither approach defines your required fields. JSON mode guarantees valid JSON, not that the object contains the right keys or values.
 
-When a bad key could trigger automation, I stop negotiating with the model. OpenAI recommends [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs), Anthropic tells you to leave prompt tricks behind when you need guarantees in its [consistency tips](https://docs.anthropic.com/en/docs/test-and-evaluate/strengthen-guardrails/increase-consistency), and Gemini exposes [structured output](https://ai.google.dev/gemini-api/docs/structured-output). The useful mental model is simple: prompting and JSON mode reduce formatting drift; schema APIs are the contract.
+This object is valid JSON:
 
-When the shape is still moving, this lighter pattern is usually enough:
-
-```ts
-import OpenAI from 'openai';
-
-const client = new OpenAI();
-
-const response = await client.responses.create({
-  model: 'gpt-4o-mini', // cheap model for light extraction
-  input: [
-    {
-      role: 'developer',
-      content: 'Extract sentiment, urgency, and product. Return JSON only.', // output instructions
-    },
-    { role: 'user', content: ticketText }, // raw user message
-  ],
-  text: {
-    format: { type: 'json_object' }, // valid JSON only, no schema enforcement
-  },
-});
-
-const payload = JSON.parse(response.output_text);
+```json
+{"category":"billing","priority":"whenever","refund":true}
 ```
 
-Even on the cheap path, parse is not the end of the job. Validate enums and required fields on your server, and cap retries hard. Every repair call burns tokens and request budget, so a sloppy retry loop can turn a tiny extraction task into a cost and [rate limits](https://platform.openai.com/docs/guides/rate-limits) problem.
+It may still be unusable: `priority` could be outside your allowed vocabulary, `refund` may not be a field your application expects, and the customer’s claim does not prove that two payments settled. A successful `JSON.parse()` answers only the first question. Treat the parsed value as untrusted input; parsing does not turn it into a trusted decision.
 
-When the payload will drive code paths, switch to a schema instead of adding more prompt text. Claude now uses [structured outputs](https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs) via `output_config.format`, Anthropic flags `output_format` as the old beta shape, and the same guide says the guarantee comes from constrained decoding. Gemini uses the same idea with `application/json` plus a schema, exposed as `responseFormat` in JavaScript and `response_format` in Python.
+## Add a schema when shape matters
 
-Before that stricter call, I want the schema to do the boring policing for me:
+If code branches on a field, describe the contract instead of adding more “please follow the format” wording. A JSON Schema can require `category` and `priority`, constrain them to known values, and reject unexpected properties. Provider features such as OpenAI [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs), Anthropic [structured outputs](https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs), and Gemini [structured output](https://ai.google.dev/gemini-api/docs/structured-output) can constrain generation to a supported schema. They reduce shape errors; they do not prove that the model extracted the ticket correctly.
 
-```ts
-import OpenAI from 'openai';
+Use a local validator as well when the result crosses an application boundary. Libraries such as [Zod](https://zod.dev/basics), [Pydantic](https://docs.pydantic.dev/latest/concepts/models/), or a JSON Schema validator can check the received value and give your code a clear failure path. This is especially useful when changing providers, replaying saved responses, or testing a prompt without a schema-capable API.
 
-const client = new OpenAI();
+## Check meaning in the system that owns it
 
-const response = await client.responses.create({
-  model: 'gpt-4o-mini', // model family that supports Structured Outputs
-  input: [
-    {
-      role: 'developer',
-      content: 'Classify the ticket and return only the requested fields.', // task definition
-    },
-    { role: 'user', content: ticketText }, // raw message to analyze
-  ],
-  text: {
-    format: {
-      type: 'json_schema',
-      name: 'ticket_triage', // schema name for logging and reuse
-      strict: true, // enforce the schema shape
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          sentiment: {
-            type: 'string',
-            enum: ['positive', 'neutral', 'negative'],
-          },
-          urgency: {
-            type: 'string',
-            enum: ['low', 'medium', 'high'],
-          },
-          product: { type: 'string' },
-        },
-        required: ['sentiment', 'urgency', 'product'],
-      },
-    },
-  },
-});
+A schema can say that `refund_requested` is a boolean. It cannot confirm that a refund is allowed or that the payment processor recorded two settled charges. For this ticket, the model may classify the request as billing and extract the two reported $48 amounts. Your application should compare the claim with payment records before initiating a refund, then send uncertain or conflicting cases to a person.
 
-const payload = JSON.parse(response.output_text);
-```
+Choose the lightest format that meets the boundary: JSON mode for a low-risk extraction that your code will validate; schema-constrained output when downstream code depends on a stable shape; deterministic business rules and trusted records for authorization. Keep retries bounded, and do not treat a schema-valid answer as evidence that its claims are true.
 
-One security rule survives every provider: parsed JSON is still untrusted input. Use allowlists for downstream actions, keep schemas small, and strip fields you did not ask for. My threshold is blunt: if a human can review the result before it matters, soft JSON is fine; if the output can spend money, change permissions, or trigger side effects, use a schema before you ship.
+## Key takeaways
+
+- Valid JSON is syntax, not a guarantee of required fields or allowed values.
+- Schema conformance checks shape; business validation checks rules and trusted facts.
+- Verify consequential claims against the system of record before taking action.

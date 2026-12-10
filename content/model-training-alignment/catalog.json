@@ -10,7 +10,10 @@
   "guides": [
     {
       "id": "fine-tuning",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","model-training"],
       "fr": {
         "title": "Fine-tuning",
         "description": "Adapter un modèle pré-entraîné à des tâches ou domaines spécifiques"
@@ -22,7 +25,10 @@
     },
     {
       "id": "pre-training",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "beginner",
+      "tags": ["llm","model-training"],
       "fr": {
         "title": "Pré-entraînement",
         "description": "Comprendre le pré-entraînement des LLMs sur de vastes corpus de texte"
@@ -34,7 +40,10 @@
     },
     {
       "id": "rlhf",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "advanced",
+      "tags": ["llm","model-training"],
       "fr": {
         "title": "RLHF",
         "description": "Utiliser le Reinforcement Learning from Human Feedback pour améliorer les modèles"
@@ -46,7 +55,10 @@
     },
     {
       "id": "dpo",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","model-training"],
       "fr": {
         "title": "DPO",
         "description": "Direct Preference Optimization : une alternative simplifiée au RLHF"
@@ -58,7 +70,10 @@
     },
     {
       "id": "alignment",
-      "status": "draft",
+      "status": "published",
+      "publishedAt": "2026-12-10",
+      "difficulty": "intermediate",
+      "tags": ["llm","model-training"],
       "fr": {
         "title": "Alignement",
         "description": "Aligner le comportement des LLMs avec les valeurs et intentions humaines"

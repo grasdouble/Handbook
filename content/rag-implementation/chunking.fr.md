@@ -1,62 +1,33 @@
+Une question de connexion devient difficile à traiter si le découpage sépare le titre « Codes de récupération » de ses étapes, ou détache un tableau de la note qui définit ses colonnes. Dans cette leçon, vous apprendrez à choisir des frontières qui préservent le sens avant de décider de la taille des chunks.
 
-Ta recherche vectorielle remonte toujours quelque chose. Souvent le mauvais paragraphe. Le problème vient rarement du modèle d'embedding. Il apparaît au moment où tu sépares un titre de son tableau, où tu détaches un label de speaker de la réponse, ou où tu coupes un bloc de code en deux.
+## Choisissez les frontières selon la structure
 
-Moi, je découpe d'abord par structure, ensuite par budget de tokens. En Markdown, je prends [MarkdownHeaderTextSplitter](https://docs.langchain.com/oss/python/integrations/splitters/markdown_header_metadata_splitter) parce qu'il groupe le contenu par titres et conserve cette hiérarchie dans les métadonnées. Quand la source a déjà perdu sa forme, [RecursiveCharacterTextSplitter](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter) devient mon filet de secours parce qu'il essaie d'abord les gros séparateurs avant de hacher le texte trop tôt.
+Traitez le chunking comme une décision de frontière, pas comme un réglage universel de splitter. Un guide produit en Markdown a déjà des titres et des listes ; gardez la section avec son titre et ne séparez pas un tableau de ses en-têtes de colonnes. Dans une transcription, le nom du speaker doit rester avec son intervention. Le HTML présente souvent des sections et des listes à préserver. Ne recourez à une découpe secondaire que si la structure manque ou qu’une section est trop longue. Le [splitter Markdown de LangChain](https://docs.langchain.com/oss/python/integrations/splitters/markdown_header_metadata_splitter) conserve la hiérarchie des titres sous forme de métadonnées ; son [splitter récursif](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter) essaie les séparateurs les plus larges avant les plus fins. Les [node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) proposent d’autres solutions sensibles au format.
 
-Le piège dans lequel je suis tombé, c'était de traiter Markdown, HTML, transcription et texte OCR comme un seul blob générique. Ce n'est pas le même travail. Les [node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) héritent déjà des attributs du document vers les nœuds enfants, donc le chunking orienté format fait partie du modèle d'ingestion. Je normalise d'abord, puis je choisis le splitter le moins coûteux qui préserve encore la frontière qu'un humain juge importante.
-
-Cette décision devient simple à tenir avec un petit dispatcher avant même de brancher une abstraction de framework. Dans ma tête, le pipeline ressemble à ça.
+Imaginez pour l’assistant support un guide daté avec les sections « Connexion », « Codes de récupération » et « Contacter le support ». Chaque chunk doit porter la révision source et le chemin de section. Incluez le titre dans le texte embarqué si le passage devient ambigu sans lui ; les métadonnées peuvent aider au filtrage et à la citation sans être intégrées au texte envoyé au modèle d’embedding. Préservez aussi le périmètre d’accès : ne fusionnez jamais un paragraphe public et une instruction réservée au personnel. Le nettoyage précède ce choix ; la taille maximale et le chevauchement sont des décisions distinctes, traitées dans leurs propres leçons.
+Le [guide des modules de node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/modules/) explique comment les modules propagent le contexte parent vers les nœuds enfants.
 
 ```mermaid
 flowchart LR
-  A[Document brut] --> B[Nettoyer / normaliser]
-  B --> C{Stratégie de découpe}
-  C --> D[Fenêtre fixe]
-  C --> E[Par phrases]
-  C --> F[Sémantique / structure]
-  D --> G[Chunks]
-  E --> G
-  F --> G
-  G --> H[Embedder]
-  H --> I[Stocker en base vectorielle]
+  A[Clean source] --> B{Recognize structure}
+  B --> C[Keep section and heading]
+  B --> D[Keep speaker and turn]
+  B --> E[Fallback split]
+  C --> F[Add source context]
+  D --> F
+  E --> F
+  F --> G[Check size separately]
 ```
+Ce schéma montre que le choix des frontières précède et distingue la vérification de taille.
 
-```ts
-type SourceKind = 'markdown' | 'html' | 'transcript' | 'plain';
+## Inspectez les passages obtenus
 
-export function chunkDocument(input: { kind: SourceKind; text: string }) {
-  if (input.kind === 'markdown') {
-    return chunkMarkdownByHeading(input.text, {
-      maxTokens: 400, // garde de la marge pour les titres et le prompt de retrieval
-      keepHeading: true, // le titre porte souvent une partie du sens
-      preserveCodeBlocks: true, // couper un bloc fenced trop tôt casse la recherche
-    });
-  }
+Prenez un ticket synthétique de connexion, en lecture seule, et identifiez la section exacte du guide nécessaire pour y répondre. Inspectez les chunks proposés sans consulter les scores de recherche : une personne peut-elle comprendre le sujet de chaque passage, le guide et sa révision, ainsi que l’emplacement d’un tableau ou d’une instruction ? Vérifiez qu’un titre ne devient pas un chunk orphelin et qu’une découpe secondaire conserve le chemin vers sa section source. Le résultat attendu est un ensemble de passages compréhensibles séparément et dont la provenance reste intacte, pas un nombre précis de chunks.
 
-  if (input.kind === 'html') {
-    return chunkHtmlBySection(input.text, {
-      allowedTags: ['h1', 'h2', 'h3', 'p', 'li', 'pre'],
-      maxTokens: 400, // on ne recurse que dans une section encore trop grosse
-    });
-  }
+Si un chunk a régulièrement besoin de son voisin pour être compris, revoyez sa frontière ou ajoutez le titre parent au texte. Si un passage contient deux réponses sans lien, séparez-les à leur vraie frontière structurelle au lieu d’ajouter un chevauchement arbitraire. Le guide embeddings précise que les tokens d’entrée sont facturés et plafonnés : recopier un grand volume de contexte dans chaque chunk a donc un coût. Gardez uniquement le contexte nécessaire à l’interprétation du passage. Retirez les secrets et les détails personnels d’un ticket avant d’envoyer le texte à un service d’embedding ; séparez les citations source de toute autorisation d’agir. L’assistant peut retrouver un guide et préparer une réponse, mais une personne confirme toujours toute modification conséquente d’un compte.
+Le [guide embeddings d’OpenAI](https://platform.openai.com/docs/guides/embeddings) documente les limites d’entrée et la facturation par token de l’étape d’embedding.
 
-  if (input.kind === 'transcript') {
-    return chunkTranscriptBySpeaker(input.text, {
-      maxTokens: 300, // tours plus courts, mais labels de speaker obligatoires
-      mergeShortTurns: true, // évite les chunks d'une ligne sans sens autonome
-    });
-  }
-
-  return recursiveChunk(input.text, {
-    maxTokens: 350,
-    overlapTokens: 40, // assez de continuité sans payer deux fois tout le texte
-    separators: ['\n\n', '\n', '. ', ' '],
-  });
-}
-```
-
-Une fois les frontières propres, je fais quand même en sorte que chaque chunk s'explique tout seul. Les [modules de parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/modules/) rappellent que le contexte voisin peut vivre dans les métadonnées et qu'une partie de ces métadonnées de fenêtre n'est pas visible par le LLM ni par le modèle d'embedding, donc je préfixe le titre parent ou le nom du speaker dans le texte indexé au lieu de parier uniquement sur les métadonnées.
-
-C'est aussi là que le coût, les limites de débit et la sécurité deviennent concrets. Le guide [OpenAI embeddings](https://platform.openai.com/docs/guides/embeddings) précise que les embeddings sont facturés au token d'entrée et limités par une taille maximale d'entrée, donc un overlap agressif n'est jamais gratuit. Multiplier les micro-chunks augmente aussi le nombre de requêtes et fait apparaître plus vite les quotas du fournisseur. Et comme c'est bien le texte complet du chunk qui part vers l'API d'embedding, je retire les secrets, clés d'API et identifiants client avant l'indexation.
-
-Si je dois trancher vite, je pars sur des chunks structurés de 300 à 500 tokens, un overlap sous environ 10 %, et je ne recurse que lorsqu'une seule section dépasse encore le budget. Dès que tu as besoin de 20 % d'overlap pour sauver la qualité des réponses, arrête d'ajuster le modèle et corrige tes frontières de chunking.
+## À retenir
+- Préservez titres, tableaux, listes et tours de parole avant toute découpe secondaire.
+- Associez à chaque chunk sa source, sa révision, sa section et son périmètre d’accès.
+- Vérifiez qu’un passage se comprend seul avant de régler sa taille.

@@ -1,80 +1,31 @@
+Un ticket support indique : « J’ai passé une commande hier. Ma carte a été débitée deux fois de 48 $. Je n’ai pas reçu de reçu pour le second débit. Merci de me rembourser aujourd’hui. » Un modèle peut renvoyer quelque chose qui ressemble à des données sans que leur usage soit sûr. Il faut distinguer trois questions : peut-on parser la sortie, respecte-t-elle la forme attendue, et est-elle valide pour votre activité ?
 
-Ton parseur ne casse pas pendant la démo. Il casse quand une phrase trop polie se glisse avant la première accolade et qu’un cron commence à s’étouffer à 2 heures du matin.
+## Commencer par la syntaxe
 
-Pour éviter ça, je sépare deux besoins. Si je veux seulement une sortie parseable, je peux encore demander du JSON ou utiliser le [JSON mode](https://platform.openai.com/docs/guides/text-generation#json-mode) d’OpenAI avec `text.format: { type: 'json_object' }`. Ce mode plus ancien reste utile pour de l’extraction légère, mais OpenAI est clair : il garantit un JSON valide, pas le respect d’un schéma.
+Le mode JSON est utile quand le premier besoin est une syntaxe lisible par une machine. Par exemple, le [mode JSON](https://platform.openai.com/docs/guides/text-generation#json-mode) d’OpenAI demande au modèle de produire un objet JSON ; dans la Responses API, son format est `text.format: { type: 'json_object' }`. Une consigne classique comme « renvoie uniquement du JSON » peut aussi aider, mais aucune de ces options ne définit les champs requis. Le mode JSON garantit un JSON valide, pas la présence des bonnes clés ni de valeurs correctes.
 
-Quand une mauvaise clé peut déclencher une automatisation, j’arrête de négocier avec le modèle. OpenAI recommande les [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs), Anthropic explique dans ses [conseils de consistance](https://docs.anthropic.com/en/docs/test-and-evaluate/strengthen-guardrails/increase-consistency) qu’il faut quitter les rustines de prompt quand tu as besoin de garanties, et Gemini expose une [sortie structurée](https://ai.google.dev/gemini-api/docs/structured-output). Le bon réflexe est simple : le prompting et le JSON mode réduisent les dérives de format ; les API à schéma servent de contrat.
+Cet objet est du JSON valide :
 
-Quand la forme bouge encore, ce pattern plus léger suffit souvent :
-
-```ts
-import OpenAI from 'openai';
-
-const client = new OpenAI();
-
-const response = await client.responses.create({
-  model: 'gpt-4o-mini', // modèle peu coûteux pour une extraction légère
-  input: [
-    {
-      role: 'developer',
-      content: 'Extract sentiment, urgency, and product. Return JSON only.', // consigne de sortie
-    },
-    { role: 'user', content: ticketText }, // message brut de l’utilisateur
-  ],
-  text: {
-    format: { type: 'json_object' }, // JSON valide uniquement, sans contrainte de schéma
-  },
-});
-
-const payload = JSON.parse(response.output_text);
+```json
+{"category":"billing","priority":"whenever","refund":true}
 ```
 
-Même sur cette voie bon marché, le parsing ne suffit pas. Valide les enums et les champs requis côté serveur, puis coupe vite les retries. Chaque boucle de réparation consomme des tokens et du budget de requêtes, donc une extraction minuscule peut vite devenir un problème de coût et de [rate limits](https://platform.openai.com/docs/guides/rate-limits).
+Il peut pourtant être inutilisable : `priority` ne fait peut-être pas partie du vocabulaire autorisé, `refund` n’est peut-être pas un champ attendu par votre application, et l’affirmation du client ne prouve pas que deux paiements ont été débités. La réussite de `JSON.parse()` ne répond qu’à la première question. Traitez la valeur parsée comme une entrée non fiable : le parsing n’en fait pas une décision fiable.
 
-Quand le payload va piloter du code, passe à un schéma au lieu d’ajouter encore du texte au prompt. Claude utilise maintenant les [structured outputs](https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs) via `output_config.format`, Anthropic signale que `output_format` correspond à l’ancienne forme bêta, et la même doc précise que la garantie repose sur du constrained decoding. Gemini applique la même idée avec `application/json` plus un schéma, exposé en `responseFormat` en JavaScript et en `response_format` en Python.
+## Ajouter un schéma quand la forme compte
 
-Avant cet appel plus strict, je veux que le schéma fasse lui-même la police :
+Si le code branche sur un champ, décrivez le contrat au lieu d’ajouter des consignes comme « respecte le format ». Un JSON Schema peut rendre `category` et `priority` obligatoires, limiter leurs valeurs à celles que vous connaissez et rejeter les propriétés inattendues. Les fonctions de génération contrainte d’OpenAI [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs), les [structured outputs](https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs) d’Anthropic et la [sortie structurée](https://ai.google.dev/gemini-api/docs/structured-output) de Gemini peuvent imposer un schéma pris en charge. Elles réduisent les erreurs de forme ; elles ne prouvent pas que le modèle a correctement extrait les informations du ticket.
 
-```ts
-import OpenAI from 'openai';
+Utilisez aussi un validateur dans l’application quand le résultat franchit une frontière logicielle. Des bibliothèques comme [Zod](https://zod.dev/basics), [Pydantic](https://docs.pydantic.dev/latest/concepts/models/) ou un validateur JSON Schema peuvent contrôler la valeur reçue et fournir à votre code un chemin d’échec explicite. C’est particulièrement utile lors d’un changement de fournisseur, de la relecture de réponses enregistrées ou des tests d’un prompt sans API à schéma.
 
-const client = new OpenAI();
+## Vérifier le sens dans le système de référence
 
-const response = await client.responses.create({
-  model: 'gpt-4o-mini', // famille de modèles compatible Structured Outputs
-  input: [
-    {
-      role: 'developer',
-      content: 'Classify the ticket and return only the requested fields.', // définition de la tâche
-    },
-    { role: 'user', content: ticketText }, // message brut à analyser
-  ],
-  text: {
-    format: {
-      type: 'json_schema',
-      name: 'ticket_triage', // nom de schéma utile pour le suivi
-      strict: true, // impose la forme attendue
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          sentiment: {
-            type: 'string',
-            enum: ['positive', 'neutral', 'negative'],
-          },
-          urgency: {
-            type: 'string',
-            enum: ['low', 'medium', 'high'],
-          },
-          product: { type: 'string' },
-        },
-        required: ['sentiment', 'urgency', 'product'],
-      },
-    },
-  },
-});
+Un schéma peut définir `refund_requested` comme un booléen. Il ne peut pas confirmer qu’un remboursement est autorisé ni que le prestataire de paiement a enregistré deux débits réglés. Pour ce ticket, le modèle peut classer la demande en facturation et extraire les deux montants annoncés de 48 $. Votre application doit comparer cette affirmation aux données de paiement avant de lancer un remboursement, puis transmettre les cas incertains ou contradictoires à une personne.
 
-const payload = JSON.parse(response.output_text);
-```
+Choisissez le format le plus léger qui convient à la frontière : le mode JSON pour une extraction à faible risque que votre code validera ; une sortie contrainte par schéma quand le code en aval dépend d’une forme stable ; des règles métier déterministes et des données fiables pour autoriser une action. Limitez les nouvelles tentatives et ne prenez jamais une réponse conforme au schéma pour une preuve de véracité.
 
-Une règle de sécurité survit à tous les fournisseurs : un JSON parsé reste une entrée non fiable. Utilise des listes autorisées pour les actions aval, garde des schémas petits, et supprime les champs que tu n’as pas demandés. Mon seuil est simple : si un humain peut relire avant que ça compte, un JSON souple suffit ; si la sortie peut dépenser de l’argent, changer des permissions, ou déclencher des effets de bord, pose un schéma avant la mise en prod.
+## À retenir
+
+- Un JSON valide concerne la syntaxe, pas les champs obligatoires ni les valeurs permises.
+- La conformité au schéma vérifie la forme ; la validation métier vérifie les règles et les faits fiables.
+- Avant une action importante, vérifiez les affirmations auprès du système de référence.

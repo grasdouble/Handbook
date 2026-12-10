@@ -1,53 +1,50 @@
 
-Vous avez écrit un exemple propre, et le modèle se trompe encore sur les cas voisins. C'est souvent le moment d'arrêter de polir la formulation et de commencer à enseigner par l'exemple.
+Un exemple propre peut montrer le format, mais il n'explique pas forcément comment distinguer plusieurs catégories de tickets. Si la règle comprend plusieurs cas importants ou une frontière récurrente, ajoutez un petit ensemble choisi avec soin plutôt qu'une série de quasi-doublons.
 
-Le **few-shot prompting** consiste à donner au modèle plusieurs exemples résolus avant la vraie tâche. Un **exemple résolu** associe une entrée à la sortie attendue. Google explique que ces exemples servent à cadrer le format de sortie, la formulation, la portée et le motif général de la réponse, qu'ils doivent garder un format cohérent et qu'il faut tester leur nombre, car trop d'exemples peuvent faire coller le modèle de trop près aux cas montrés, un phénomène appelé **surapprentissage** ([guide Google](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/few-shot-examples)).
+Le **few-shot prompting** fournit au modèle plusieurs exemples résolus — chacun associe une entrée à sa sortie attendue — avant la nouvelle entrée à traiter. Les exemples peuvent faciliter la compréhension d'un motif, mais les instructions énoncent toujours la tâche et les règles. Ils ne doivent pas les contredire. Le [guide Google sur le few-shot](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/few-shot-examples) recommande de garder des exemples cohérents et de tester leur effet.
 
-### Pourquoi les débutants y viennent
+## Montrez des cas différents de façon cohérente
 
-Le few-shot devient utile quand la frontière entre deux réponses reste floue. Un **label** est le nom court de la catégorie attendue, comme `Satisfaction` ou `Problème`. Un **cas limite** est un exemple gênant qui tombe près de la ligne entre deux labels. OpenAI explique que les modèles GPT profitent d'instructions explicites, et les exemples sont justement un moyen très concret de rendre ces instructions moins ambiguës quand les mots seuls laissent encore de la place au doute ([guide OpenAI](https://developers.openai.com/api/docs/guides/prompt-engineering)).
-
-Anthropic recommande de définir des critères de réussite et de tester les prompts avant de continuer à les retoucher. Ce conseil compte ici, parce qu'un prompt plus long n'est utile que s'il améliore les résultats sur de nouveaux cas, pas seulement sur les exemples que vous avez collés dedans ([guide Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices)).
-
-### À quoi ressemblent de bons exemples few-shot
-
-Quand je relis un prompt débutant, je vérifie d'abord ces signaux.
-
-| Motif                       | Exemple                                                              | Pourquoi ça marche / pourquoi ça rate                                                                                   |
-| --------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Bon : format cohérent       | `Exemple 1 : Message ... Label ...` répété de la même manière        | Ça marche parce que le modèle apprend une structure stable au lieu de devoir deviner un nouvel emballage à chaque shot. |
-| Bon : cas variés            | Satisfaction claire, problème clair, question claire, puis cas mixte | Ça marche parce que l'ensemble montre la règle et sa frontière, pas une seule tournure répétée.                         |
-| Bon : labels explicites     | `Label : Problème` plutôt qu'une phrase de réponse complète          | Ça marche parce que la sortie cible est évidente et facile à copier.                                                    |
-| Mauvais : habillages mixtes | Premier exemple en prose, deuxième en puces, troisième en JSON       | Ça rate parce que le modèle dépense son attention à deviner l'emballage au lieu de la tâche.                            |
-| Mauvais : quasi doublons    | Cinq exemples qui disent presque la même chose                       | Ça rate parce que le prompt s'allonge sans enseigner une nouvelle frontière.                                            |
-| Mauvais : labels erronés    | Un message de connexion cassée étiqueté `Satisfaction`               | Ça rate parce qu'un seul mauvais exemple peut enseigner la mauvaise règle.                                              |
-
-Je donnerais quelque chose d'aussi simple à un débutant avant d'ajouter quoi que ce soit de plus sophistiqué.
+Reprenez les mêmes définitions de catégories que précédemment. Les instructions définissent les catégories et la règle de priorité ; les exemples les illustrent :
 
 ```text
-Classe chaque message client comme Satisfaction, Problème ou Question.
-Réponds avec un seul label.
+Classe ce ticket de support comme Bug, Facturation, Question ou Satisfaction.
+Bug = une fonction du produit ne marche pas ; Facturation = un problème de
+paiement ; Question = une demande d'information sans problème signalé ;
+Satisfaction = un avis positif sans demande ni problème.
+Si une panne du produit est signalée, choisis Bug même si le message
+contient aussi un compliment. Réponds avec un seul label de la liste.
 
 Exemple 1 :
-Message : "Le parcours d'inscription était clair et j'ai tout configuré en cinq minutes."
+Ticket : « Le guide de démarrage était clair et facile à suivre. »
 Label : Satisfaction
 
 Exemple 2 :
-Message : "Je ne peux pas réinitialiser mon mot de passe parce que l'email n'arrive jamais."
-Label : Problème
+Ticket : « L'application plante quand j'ouvre les réglages. »
+Label : Bug
 
 Exemple 3 :
-Message : "Est-ce que vous gérez le SSO sur l'offre starter ?"
+Ticket : « Ma carte a été débitée deux fois ce mois-ci. »
+Label : Facturation
+
+Exemple 4 :
+Ticket : « L'offre de base comprend-elle le SSO ? »
 Label : Question
 
-Classe maintenant ce message :
-"L'interface est propre, mais je n'arrive toujours pas à exporter mes factures."
+Classe maintenant :
+Ticket : « Le tableau de bord est superbe, mais l'export des factures affiche une erreur. »
 ```
 
-Ce prompt reste lisible parce que chaque exemple garde la même forme, que chaque label est explicite et que le dernier message est un peu mixte au lieu d'être une copie évidente d'un cas précédent.
+La réponse attendue est `Bug` : le ticket signale une panne du produit, même s'il contient un compliment. Les quatre exemples gardent le même format et couvrent des catégories différentes. C'est la règle de priorité explicite — et pas les exemples à eux seuls — qui tranche le cas mixte.
 
-### La limite à respecter
+## Gardez un ensemble utile
 
-Ajouter des exemples n'est pas gratuit. Chaque exemple ajoute des **tokens**, c'est-à-dire les morceaux de texte que le modèle lit, donc le prompt devient plus long, plus coûteux et plus pénible à maintenir. L'amélioration suit une progression : d'abord mesurer vos résultats, puis affiner le prompt avec des exemples, et seulement si ça ne suffit plus, envisager le fine-tuning. Le fine-tuning vous permet d'imprégner ces motifs réussis directement dans le modèle au lieu de les entasser tous dans le prompt ([guide fine-tuning](https://platform.openai.com/docs/guides/fine-tuning)).
+Choisissez des exemples qui ajoutent une distinction importante. Répéter cinq variantes de la même plainte de facturation allonge le prompt sans montrer un nouveau comportement. Gardez les labels corrects et la mise en forme cohérente ; un exemple mal étiqueté peut enseigner la mauvaise association. Si un cas limite compte, ajoutez un cas représentatif et formulez la règle de décision. Ne supposez pas que le modèle déduira une politique générale à partir de quelques exemples.
 
-Ma règle est simple : si chaque nouvel exemple ne corrige que son minuscule coin de problème, arrêtez d'allonger le prompt. La suite logique consiste à mesurer le comportement avec des évaluations, puis à regarder le fine-tuning seulement si les tests répétés montrent clairement que le few-shot a plafonné.
+Vérifiez le prompt sur un nouveau ticket, pas sur un ticket déjà montré. Pour « J'aime le nouveau tableau de bord, mais il plante quand j'ouvre les rapports », la règle indique que la réponse vérifiable est `Bug`. Si le prompt fonctionne seulement sur les exemples, revoyez les définitions ou les exemples et testez à nouveau. En ajouter davantage n'est pas automatiquement préférable : le prompt s'allonge et devient plus difficile à maintenir. Le [guide de bonnes pratiques d'Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/claude-prompting-best-practices) recommande de définir des critères de réussite et d'évaluer les changements.
+
+## À retenir
+
+- Le few-shot utilise plusieurs paires entrée-sortie cohérentes pour illustrer des cas différents.
+- Les instructions définissent les règles ; les exemples les démontrent et doivent leur correspondre.
+- Ajoutez seulement les exemples qui montrent une distinction utile, puis testez sur de nouvelles entrées.

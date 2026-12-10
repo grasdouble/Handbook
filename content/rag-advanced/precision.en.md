@@ -1,41 +1,25 @@
+Help an internal support assistant return a short, useful set of dated sign-in documents instead of flooding its answer with irrelevant passages. This lesson defines retrieval precision@k, explains its denominator, and shows how to improve ranking without confusing relevance with answer faithfulness.
 
-Your retriever stopped missing the answer, but now it drags six irrelevant chunks into every prompt. The useful passage gets buried under stale notes, policy boilerplate, and duplicate snippets. The model answers from the wrong paragraph, and people blame generation for a retrieval failure.
+## Define precision at a cutoff
 
-Once recall is no longer catastrophic, precision decides whether your SLA survives production traffic. I care about precision because irrelevant context is not harmless. It burns latency, inflates cost, and gives the model extra opportunities to stitch together a plausible lie.
+Retrieval precision@k is the number of relevant results among the first *k* returned items divided by *k*, when the result list contains *k* items. If the top five contain two passages relevant to a synthetic ticket about SSO sign-in delays, precision@5 = 2/5 = 0.40. The denominator is the number of returned positions, not the number of relevant passages in the corpus. If fewer than *k* results are returned, state how your evaluation handles the unfilled positions and keep that policy consistent.
 
-I would measure this the way [Ragas metric](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_precision/) defines it: can the retriever rank relevant chunks above irrelevant ones. If that score is weak, increasing `k` is not caution. It is noise injection.
+Choose the judged unit before scoring: chunks, documents, or another defined item. Mark relevance against the ticket and the applicable support question, not simply whether a result mentions “login.” Report the cutoff and average per-query scores when comparing a varied set of questions. Do not call a ranking-sensitive metric such as [Ragas context precision](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_precision/) interchangeable with plain precision@k: its scoring also considers the order of relevant items.
 
-The first correction is narrowing the candidate set before similarity search gets a vote. [Pinecone filters](https://docs.pinecone.io/guides/search/filter-by-metadata) make the point clearly: metadata filters let you constrain search to the right tenant, language, or document class at query time. If you skip that step, one dirty slice of the corpus poisons every downstream metric.
+## Improve the candidate list
 
-When the corpus mixes exact terms with fuzzy language, dense retrieval alone is too forgiving. [Azure hybrid](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) combines full-text and vector queries in one request and merges them with reciprocal rank fusion. That is the default I would choose in production because keyword and semantic retrieval fail differently, and precision improves when both are allowed to compete.
+First constrain retrieval to the documents the staff member is allowed to see, the correct language, and relevant document types. [Pinecone metadata filters](https://docs.pinecone.io/guides/search/filter-by-metadata) explain how query-time filters narrow the searchable set. Filtering prevents unrelated content from competing, but does not by itself establish that the remaining passages are relevant or current.
 
-Even then, the first pass is usually too loose for a generator that only sees a handful of chunks. [Semantic ranker](https://learn.microsoft.com/en-us/azure/search/semantic-search-overview) adds a secondary reranking stage over an initial result set. That is where I want expensive relevance modeling to happen: after cheap retrieval, before prompt assembly, on a bounded shortlist.
+When staff use exact error codes or product terms that differ from the wording in guides, combine lexical and semantic retrieval. [Azure hybrid search](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) merges full-text and vector results using reciprocal rank fusion. Then rerank a bounded shortlist if evaluation shows that it moves relevant dated passages above distractors; the [Azure semantic ranker](https://learn.microsoft.com/en-us/azure/search/semantic-search-overview) documents this second-stage pattern. Deduplicate overlapping chunks and ensure the result points to the source passage, not only a score or generated summary.
 
-You also need observability that matches the failure mode. [TruLens triad](https://www.trulens.org/getting_started/core_concepts/rag_triad/) separates context relevance from groundedness, which is the only sane way to debug a system that “hallucinates” because retrieval fed it junk. If context relevance drops for one language or one document family, I want that alert before users do.
+## Inspect errors before expanding context
 
-Before I touch prompt templates, I want the retrieval contract to look like this:
+Review false positives and false negatives by query family, language, and document age. If a stale guide repeatedly appears above the current approved guide, examine version metadata and ranking labels. If the relevant passage never enters the candidate set, that is primarily a recall problem; increasing the final context size may just add noise. The [TruLens RAG triad](https://www.trulens.org/getting_started/core_concepts/rag_triad/) distinguishes context relevance from groundedness, which helps separate a weak result list from an answer that ignores useful evidence.
 
-```yaml
-retrieval_contract:
-  pre_filters:
-    - tenant_id
-    - language
-    - document_type
-  first_pass:
-    - hybrid_search_top_50
-  second_pass:
-    - semantic_rerank_top_8
-  guards:
-    - deduplicate_chunks
-    - drop_low_score_matches
-observability:
-  slice_metrics:
-    - by_query_family
-    - by_language
-    - by_source
-  weekly_review:
-    - inspect_top_10
-    - inspect_rejected_chunks
-```
+Precision is a retrieval property, not proof that generated claims are supported. After retrieval, check faithfulness against the exact passages shown to the model. Keep the assistant read-only: it may present an approved guide, while an authorized person confirms any consequential account change. Set target values from representative labeled queries rather than treating an example threshold as universal.
 
-My rule is blunt: do not expand context until top-5 precision is above 0.7 on your critical query families and stable by corpus slice. If filters, hybrid retrieval, and reranking still cannot clear that bar, the problem is your index or labels, not the generator.
+## Key takeaways
+
+- Precision@k divides relevant returned items by the k returned positions; recall uses a different denominator.
+- Filter, retrieve, and rerank against the right source and version; do not inflate context to hide poor ranking.
+- Evaluate answer faithfulness separately from retrieval relevance.

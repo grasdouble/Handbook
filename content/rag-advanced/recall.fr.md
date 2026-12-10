@@ -1,36 +1,25 @@
+Aidez un assistant support interne à trouver les consignes de connexion pertinentes et datées avant de répondre à une personne. Cette leçon définit précisément le rappel@k du retrieval et montre comment diagnostiquer les preuves manquantes sans confondre rappel et fidélité de la réponse.
 
-Ton retriever rate encore le paragraphe dont les utilisateurs avaient besoin, donc le modèle répond à partir d’une preuve de second rang avec un aplomb ridicule. Ce n’est pas un problème de prompt. C’est une panne de recall.
+## Définir le rappel et son dénominateur
 
-Je traite la recall avant le reste, parce qu’un générateur ne peut pas s’ancrer sur des chunks qu’il n’a jamais vus. [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_recall/) définit la context recall autour de cette seule question : quelle part de l’information pertinente a réellement été récupérée par rapport à une référence. [DeepEval](https://docs.confident-ai.com/docs/metrics-contextual-recall) est le complément pratique quand tu veux imposer le même contrôle dans des tests au lieu d’en débattre après une démo.
+Pour une requête, le rappel@k du retrieval est le nombre d’éléments pertinents dans les *k* premiers résultats divisé par le nombre total d’éléments pertinents pour cette requête dans le corpus annoté. Le dénominateur est l’ensemble complet des éléments pertinents, pas le nombre de résultats renvoyés. Si quatre passages sont annotés pertinents pour un ticket synthétique sur un délai de connexion SSO et que deux apparaissent dans le top cinq, rappel@5 = 2/4 = 0,50. Avec seulement deux passages pertinents dans le corpus, la même liste de résultats aurait un rappel@5 de 2/2 = 1,0. Précisez si l’unité jugée est le chunk ou le document, car trouver un document ne garantit pas d’avoir récupéré le passage nécessaire. Si aucun élément n’est pertinent, le rappel est indéfini ; signalez ces requêtes séparément et évaluez la capacité de l’assistant à s’abstenir.
 
-Ensuite, mesure la recall là où la panne se produit vraiment. Je sépare toujours la recall au niveau du chunk et celle au niveau du document. Retrouver le bon document tout en ratant le passage décisif casse quand même la réponse, la citation et le SLA.
+Créez des annotations pour des questions support représentatives et notez les versions approuvées des documents applicables. Faites la moyenne du rappel par requête lorsque les questions ont des nombres différents d’éléments pertinents ; indiquez le seuil, l’unité jugée et les catégories de requêtes. La [métrique context recall de Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/context_recall/) compare le contexte récupéré à une information de référence, tandis que le [contextual recall de DeepEval](https://docs.confident-ai.com/docs/metrics-contextual-recall) peut intégrer un contrôle proche aux tests. Lisez la définition de chaque outil avant de comparer les scores, car les implémentations peuvent utiliser des unités de référence différentes.
 
-La plupart des équipes sabotent la recall en amont avec un mauvais découpage. [Chunking Azure](https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-chunk-documents) recommande des chunks de taille fixe qui restent sémantiquement cohérents, avec chevauchement, et renvoie aussi vers la structure du document quand la fenêtre fixe devient trop brutale. Si tes chunks mélangent cinq sujets ou découpent une procédure en trois fragments, ton retriever reçoit une mission impossible.
+## Trouver où les preuves se perdent
 
-Quand le découpage est propre et que la recall reste faible, je n’augmente pas la taille du prompt en premier. [Recherche hybride](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) existe pour une raison : la recherche vectorielle attrape les proximités conceptuelles, la recherche lexicale attrape les codes exacts, les dates, les noms et le jargon. En production, un retrieval dense-only ressemble surtout à un choix de démo.
+Si le bon guide daté est absent, examinez le pipeline documentaire avant d’augmenter la taille du prompt. Les [conseils Azure sur le chunking](https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-chunk-documents) présentent le découpage de taille fixe avec chevauchement et la segmentation selon la structure du document. Gardez ensemble les étapes interdépendantes d’une procédure et préservez les titres utiles et les métadonnées de version. Un chunk qui mélange des sujets sans rapport ou découpe une courte procédure peut rendre les preuves difficiles à retrouver.
 
-Après ça, règle la couche ANN en gardant ton budget de latence sous les yeux. [kNN Elasticsearch](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) dit clairement que la recherche approximative achète de l’échelle et de la faible latence, alors que la recherche exacte achète de la précision, et que `num_candidates` permet de récupérer une partie de ce compromis. [HNSW OpenSearch](https://docs.opensearch.org/latest/vector-search/settings/) le dit de façon encore plus directe : augmenter `ef_search` améliore la précision et ralentit les requêtes. Si tu ne balayes jamais ces paramètres contre ton SLA, tu ne connais pas ta recall. Tu supposes.
+Vérifiez ensuite si les requêtes reposent sur des codes d’erreur, noms ou dates exacts. La [recherche hybride Azure](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) combine signaux lexicaux et vectoriels, qui peuvent récupérer différemment les termes exacts et les correspondances conceptuelles. Si vous utilisez la recherche approximative des plus proches voisins, comparez ses résultats à une recherche exacte appropriée ou à une configuration privilégiant le rappel sur une petite sélection annotée. La documentation du [kNN Elasticsearch](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) et des [paramètres HNSW d’OpenSearch](https://docs.opensearch.org/latest/vector-search/settings/) décrit les réglages de précision et de latence ; leur ajustement dépend de l’index et de la charge.
 
-Voici le tableau de bord que je veux avant que quiconque touche aux prompts :
+## Séparer retrieval et génération
 
-```yaml
-retrieval_slo:
-  recall_at_5: 0.75
-  recall_at_10: 0.88
-  recall_at_20: 0.93
-breakdowns:
-  - by_query_family
-  - by_language
-  - by_metadata_filter
-  - by_document_age
-observability:
-  log_missed_reference_ids: true
-  compare_chunk_vs_document_recall: true
-  track_ann_params:
-    - num_candidates
-    - ef_search
-release_rule:
-  fail_if_top_10_recall_drops: true
-```
+Ventilez le rappel par langue, ancienneté du document, filtre de métadonnées et type de question. Comparez les résultats au niveau du document et du chunk, et examinez les identifiants de référence manqués. Trouver le bon guide sans récupérer le paragraphe applicable constitue un échec au niveau du chunk. Retrouver tous les passages annotés ne garantit pas que la réponse les utilisera fidèlement ; vérifiez séparément les affirmations générées dans le contexte effectivement récupéré.
 
-Ma règle est simple : si la recall top-10 sur les requêtes critiques métier reste sous 0.85, arrête d’ajuster les prompts. Si la recall top-20 est encore sous 0.9, le retrieval reste le goulot d’étranglement et chaque gain côté génération est cosmétique.
+Utilisez un ticket synthétique de connexion, en lecture seule, pour une évaluation reproductible. L’assistant peut présenter le guide approuvé et signaler une incertitude ; une personne autorisée confirme tout changement important de compte ou de configuration. Définissez les critères de release à partir de vos propres cas annotés et de vos besoins de latence, plutôt que de copier des valeurs cibles d’exemple.
+
+## À retenir
+
+- Le rappel@k divise les éléments pertinents trouvés dans le top k par tous les éléments pertinents de la requête.
+- Corrigez le chunking, les filtres, la recherche lexicale ou les paramètres ANN si des preuves annotées manquent.
+- Un rappel élevé ne prouve pas que la réponse générée est fidèle.

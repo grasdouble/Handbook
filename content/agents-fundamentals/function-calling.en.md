@@ -1,42 +1,45 @@
+This lesson focuses on function calling as a structured proposal from a model—not as a function the model executes. We will define a narrow request for searching dated sign-in documentation to help with a synthetic support ticket.
 
-You know the annoying version of AI features: the model proudly says “done,” and your app did absolutely nothing.
+## Define a small contract
 
-Function calling exists to kill that lie. Across [OpenAI](https://platform.openai.com/docs/guides/function-calling), [Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview), and [Gemini](https://ai.google.dev/gemini-api/docs/function-calling), the core loop is the same: the model returns a structured tool request, your application executes it, and you can send the result back for a final answer. I like this pattern because the dangerous part, real side effects, stays in normal code where auth, retries, and audit logs belong.
+With function calling, an application describes an operation and its input shape to a model. The model may return a structured call proposal, such as a function name and arguments. That response is data: it does not run code, grant access, or prove that the request is valid. The application remains responsible for deciding whether and how to execute it.
 
-What most tutorials get wrong is the schema. If your tool takes `query: string`, `options: object`, and `metadata: any`, you did not define a function, you gave the model a flamethrower. Treat the schema like an API contract. The boring parts from [JSON Schema](https://json-schema.org/understanding-json-schema/) matter more than the prompt because enums, required fields, and `additionalProperties: false` are what save you from weird calls at 2 a.m. If you are using OpenAI, I would also turn on [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs) with strict schemas instead of hoping the model magically respects your format.
+The [Structured outputs lesson](/en/prompting-advanced/structured-outputs/) explains what a schema guarantees and what it cannot. Here the model is not filling in a response for the user interface: it proposes an operation name and arguments. The exact representation varies across the [OpenAI](https://platform.openai.com/docs/guides/function-calling), [Anthropic](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview), and [Gemini](https://ai.google.dev/gemini-api/docs/function-calling) APIs.
 
-Here is the trap I fell into: function calling makes demos look smarter than the product really is, so people let the model choose too much. In production, I want a tiny menu of safe actions, not a backend-shaped playground.
+For example, the application could expose only a documentation search:
 
-In OpenAI-style syntax, this is the kind of definition I trust:
-
-```ts
-const tools = [
-  {
-    type: 'function',
-    function: {
-      name: 'lookup_order',
-      description: 'Fetch a customer order by public order number.',
-      strict: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          orderNumber: {
-            type: 'string',
-            description: 'Human-facing order number, for example ORD-1042.',
-          },
-          includeRefundStatus: {
-            type: 'boolean',
-            description: 'Set true only when the user explicitly asks about refunds.',
-          },
-        },
-        required: ['orderNumber', 'includeRefundStatus'],
-        additionalProperties: false,
-      },
+```json
+{
+  "name": "search_sign_in_docs",
+  "description": "Search approved, dated sign-in product documents",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "query": { "type": "string" },
+      "product": { "type": "string", "enum": ["Sign-in"] }
     },
-  },
-];
+    "required": ["query", "product"],
+    "additionalProperties": false
+  }
+}
 ```
 
-Then keep the guardrails on. Re-validate tool arguments before they touch SQL, shell commands, or third-party APIs. Keep auth and tenancy checks outside the model loop, because the model has no clue who is allowed to do what. Also budget for latency: the standard tool flow is multi-step, so one tool call can easily mean another model turn before the user gets a final answer.
+This is a provider-neutral illustration of a declared schema, not a complete provider request. A model's call proposal might name `search_sign_in_docs` with a query about the ticket's error. It is still only a proposal.
 
-My rule is simple: use function calling when the model only needs to choose from a handful of well-named operations. If you keep adding near-duplicate tools to patch product ambiguity, stop and redesign the workflow first.
+## Recognize a well-formed proposal
+
+For `search_sign_in_docs`, the arguments `{"query":"reset email delayed","product":"Sign-in"}` match the contract. If `product` is missing or is `"Billing"`, reject the proposal. An extra `url` field also falls outside the contract: the model cannot extend the search to a source that the application did not make available.
+
+Check the operation name separately from the arguments. Even a well-formed proposal can request a document the signed-in person cannot read. The “Execute a tool call” lesson covers authorization, execution, and matching the result to its call.
+
+## Keep proposals distinct from actions
+
+Use function calling when the model needs to propose an operation or its arguments and the application needs to read them unambiguously. If the workflow already knows both, run the search directly. Keep the contract narrow by leaving out fields the search implementation does not consume.
+
+Try this check: `{"query":"reset email delayed","product":"Sign-in"}` arrives under the name `search_docs`. The arguments match, but the name is not the declared operation; the application must reject the proposal.
+
+## Key takeaways
+
+- Function calling produces a structured proposal; it does not execute the function.
+- A narrow schema and application-side authorization define what can be requested.
+- Treat invalid or unauthorized proposals as rejected input.

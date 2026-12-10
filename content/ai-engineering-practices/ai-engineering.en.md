@@ -1,48 +1,25 @@
+Use this lesson to turn an AI feature idea into a small, supportable product change. We will use an internal assistant that drafts sign-in support replies from dated product documentation and a synthetic, read-only ticket; a person confirms any consequential change.
 
-The demo passes on Friday. By Monday, retrieval is stale, latency doubled, and nobody can prove whether the gain came from the prompt, the ranker, or the model swap. That is when AI work stops being a playground and starts needing engineering.
+## Start with a bounded outcome
 
-My default move is to split the system into four seams: retrieval, gateway, evals, and business decisions. Retrieval fetches context. The gateway owns provider-specific request and tool semantics. Evals decide whether a change ships. Business code decides what the user may do. Compare OpenAI's [Responses API](https://platform.openai.com/docs/guides/responses-vs-chat-completions) with Anthropic [tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) once and the gateway stops looking optional.
+Write down what a successful interaction means before choosing a model or framework. For this assistant, the goal is to draft a concise reply that cites the applicable sign-in guide and identifies uncertainty. It does not reset credentials, change account settings, or decide who is authorized. Those boundaries make the objective testable: the draft uses the supplied guide, does not invent a policy, and asks for review when the case is ambiguous.
 
-That separation only matters if you can reject regressions before users find them. I would add evals before I add another provider, because [OpenAI Evals](https://platform.openai.com/docs/guides/evals) captures the production rule that matters: test outputs against criteria you control, then compare changes instead of arguing from vibes.
+Use a dated, fictional document such as “Sign-in recovery guide, 2026-10-01” and a ticket fixture such as `TKT-SYN-014`. Replace names, email addresses, tokens, and account identifiers with synthetic values before they enter prompts or observability systems. A realistic workflow does not require real customer data.
 
-A gateway still needs a boring implementation. [LiteLLM](https://docs.litellm.ai/) earns its keep when you need routing, retries, and spend controls across providers. I would not self-host just to feel sophisticated. [vLLM](https://docs.vllm.ai/) becomes rational when throughput, latency, or data locality justify the operational bill.
+## Separate the product from its dependencies
 
-If I need to explain the production stack fast, I draw it like this.
+Keep the user-facing application responsible for identity, authorization, consent, and the final review step. A retrieval component can return only documents approved for this support task, including their title and revision date. A model adapter can send the minimum redacted context to a selected model and return a draft plus source references. Application code validates that result and presents it; it does not treat generated text as permission to act.
 
-```mermaid
-flowchart TD
-  A["Data layer\nraw events, documents, features"] --> B["Model layer\nfoundation models, adapters, eval sets"]
-  B --> C["API and orchestration layer\ngateway, routing, tools, retries"]
-  C --> D["Application layer\nproduct flows, permissions, UX"]
-  D --> E["Monitoring layer\ntraces, evals, cost, incident signals"]
-```
+This separation is more useful than scattering provider-specific calls through screens and business rules. It also makes failures visible: missing documentation can produce a clear “needs review” result rather than an invented answer. If a later workflow proposes a consequential account change, a human must inspect the proposal and explicitly confirm it through the ordinary authorized product path. The model never receives a tool that can change an account. Provider formats differ: the [OpenAI Responses API](https://platform.openai.com/docs/guides/responses-vs-chat-completions) and [Anthropic tool-use guide](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) illustrate why an adapter should isolate request and tool semantics.
 
-Monitoring sits last in the drawing, but in reality it has to watch every layer above it or the stack will lie to you.
+## Make each change comparable
 
-I also want role boundaries to be obvious before the org chart gets political.
+Keep a small set of synthetic cases for common sign-in questions, outdated guidance, missing sources, and ambiguous requests. For each change, note the question being tested: did a new prompt improve source-grounded drafts without weakening the review boundary? Use the same fixtures when comparing versions, and inspect examples as well as a summary score. A prompt edit, a retrieval update, and a model change are separate variables; changing all three together makes a result hard to explain. The [OpenAI Evals guide](https://platform.openai.com/docs/guides/evals) is a useful reference for criteria-based comparisons.
 
-| Role              | What I expect it to own                                                                          | What I do not want it to own                            |
-| ----------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| AI Engineer       | Prompt contracts, orchestration, eval wiring, guardrails, and production behavior                | Raw data pipelines or feature prioritization            |
-| ML Engineer       | Model selection, fine-tuning or adapters, offline evaluation method, and model quality tradeoffs | App permissions, UX flows, or provider billing controls |
-| Data Engineer     | Ingestion pipelines, document freshness, feature stores, and retrieval data quality              | Prompt iteration or per-provider tool semantics         |
-| Platform Engineer | Gateway reliability, secrets, quotas, tracing, deploy and rollback paths                         | Use-case wording, acceptance criteria, or policy copy   |
-| Product           | User impact, automation level, review bar, and kill-switch expectations                          | SDK details, retry logic, or vector index tuning        |
+For an early feature, choose the simplest architecture that meets the agreed privacy and product needs. Add a gateway, a second model, or elaborate tracing only when a stated requirement warrants it. Keep a way to disable draft generation and return staff to the documented manual process. Operational readiness is not a promise that an answer is always fast or right; it is the ability to detect uncertainty, protect data, and recover safely.
 
-Before the second model lands, lock the contract down to something feature teams cannot accidentally bypass.
+## Key takeaways
 
-```ts
-type AiRequest = { task: 'support' | 'search'; input: string; tenantId: string };
-type AiResult = { answer: string; citations: string[]; traceId: string };
-
-export async function runAiTask(req: AiRequest): Promise<AiResult> {
-  const docs = await retrieval.fetch(req);
-  const completion = await modelGateway.generate({ req, docs });
-  await evaluations.record({ req, completion });
-  return decisionLayer.format(completion);
-}
-```
-
-The other thing I refuse to skip is tracing. If an answer cannot be tied to a [trace](https://opentelemetry.io/docs/concepts/signals/traces/), a prompt version, retrieved documents, and an eval result, you cannot debug production behavior fast enough to hit an SLA.
-
-My rule is simple: stay on one hosted model until provider swaps happen more than once a quarter or a hard latency or data-locality constraint forces the change. If you cannot compare variants with traces and evals, adding a second model is just a slower way to lose weekends.
+- Specify one user outcome and the actions the assistant must never perform.
+- Keep identity, authorization, and confirmation in the application, not in generated text.
+- Use synthetic fixtures to compare one change at a time.

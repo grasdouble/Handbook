@@ -1,30 +1,25 @@
+This lesson helps you decide whether a support task needs an AI agent or a simpler fixed workflow. We will follow an internal assistant that reads dated sign-in documentation and a synthetic ticket, then drafts advice for a person to review.
 
-Calling every chat feature an agent sounds harmless until ops asks for an SLA and nobody can explain what the system is allowed to do on step seven.
+## Recognize the loop
 
-My definition is narrow on purpose. An AI agent is a model-driven loop that observes state, picks an action, calls tools, and keeps going until a stopping rule fires. [Anthropic's guide](https://www.anthropic.com/engineering/building-effective-agents) draws the architectural line I use in practice: fixed code paths are workflows, dynamic tool choice is agent behavior. [OpenAI's runtime docs](https://platform.openai.com/docs/guides/agents/running-agents) describe the same loop explicitly: model call, inspect output, execute tools or handoffs, stop only at a real stopping point.
+An AI agent is a model-driven loop: the model observes the current state, proposes a next step, and uses the result to decide what to do next. A tool-enabled chat that answers once without acting is not necessarily an agent. Nor is every multi-step process agentic: a workflow can follow a fixed sequence written by a developer. The useful distinction is whether the next action is selected dynamically from the situation.
 
-This only makes sense when the environment pushes back. Search results change. APIs fail. The next best action depends on what just happened. If your flow is “classify, draft, return,” an agent buys you latency, variance, and incident surface area for zero upside.
+For the support example, a fixed workflow might always search the sign-in guide, compare the ticket's stated error, and draft a response. An agent could decide whether it needs the account-recovery guide too after seeing the first result. Anthropic's [guide to effective agents](https://www.anthropic.com/engineering/building-effective-agents) discusses the difference between workflows and agents; [OpenAI's runtime guide](https://platform.openai.com/docs/guides/agents/running-agents) describes the model, tool, and result loop.
 
-The part teams underprice is operations. A real agent is not just a smarter prompt. It is a runtime with quotas, traces, tool permissions, stop conditions, and a human escalation path. [OpenAI's observability guide](https://platform.openai.com/docs/guides/agents/integrations-observability) treats tracing as a first-class feature, and the [guardrails guide](https://platform.openai.com/docs/guides/agents/guardrails-approvals) is very clear that risky tool calls should pause for validation or human approval. If you cannot inspect every step after an incident, you do not have an agent, you have a liability with good copywriting.
+## Keep actions inside a boundary
 
-If that still sounds fuzzy, this is the minimum contract I want before I call something an agent:
+The model's proposal is not permission. The application decides which tools exist, checks each request, and runs an approved operation with the user's access. In this lesson the assistant may search a read-only set of dated product documents and read a synthetic ticket. It may return a draft, but it cannot change an account, send a message, or alter a support record. A human confirms any consequential account change through the normal support process.
 
-```ts
-const supportAgent = {
-  goal: 'Resolve tier-1 support tickets without unsafe side effects',
-  maxIterations: 6,
-  maxWallTimeMs: 12_000,
-  allowedTools: ['search_docs', 'lookup_order', 'draft_email'],
-  requireApprovalFor: ['send_email', 'issue_refund'],
-  onStep(step) {
-    traceStep(step); // store model output, tool args, latency, outcome
-  },
-  onBudgetExceeded(context) {
-    handOffToHuman(context);
-  },
-};
-```
+Give the loop a stopping rule, such as “the cited guide explains the reported error,” and a small action and time budget. If the evidence is missing, sources conflict, or a limit is reached, stop and ask a person rather than inventing a next step. Record the question, selected tool, result identifiers, and stop reason so a reviewer can reconstruct the run. OpenAI's [observability guide](https://platform.openai.com/docs/guides/agents/integrations-observability) and [approval guidance](https://platform.openai.com/docs/guides/agents/guardrails-approvals) cover these operational concerns.
 
-At scale, the architecture question is not “can the model decide the next step?” It usually can. The real question is whether the business accepts the blast radius when that decision is wrong. Tool misuse, runaway loops, and non-idempotent writes stop being edge cases once traffic ramps up. They become your normal Tuesday.
+## Choose the simplest shape
 
-My rule is simple: if the job fits in fewer than three deterministic steps, or if the business cannot tolerate a paused approval flow, do not ship an agent. Ship a workflow and keep your pager quiet.
+Use a regular workflow when the same known steps work each time, when timing must be predictable, or when even a draft cannot be reviewed. Use an agent only when the next useful read depends on evidence just returned. Start with one narrow objective and read-only tools; expand only when an evaluation shows a real need.
+
+For example, “find the dated sign-in guidance that matches this synthetic ticket and draft a cited reply” is bounded. “Resolve all sign-in problems” is not: it hides identity checks, account changes, and uncertain outcomes. Separate those decisions for a qualified human. A useful review question is whether every possible next step is understandable, authorized, and reversible before the model asks for it.
+
+## Key takeaways
+
+- An agent chooses steps in a model-driven loop; a workflow follows a fixed path.
+- Tools and stopping rules, not a prompt, define the boundary.
+- Start with read-only evidence and a human-reviewed draft.

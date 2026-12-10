@@ -1,15 +1,30 @@
 import { Link } from '@tanstack/react-router';
 import { languageSegment } from '../../site.mjs';
-import type { Catalog, Language } from '../library';
+import type { LearningPath, Language } from '../library';
 import { getCatalogArtwork } from './catalog-artwork';
 import { HandbookIcon } from './HandbookIcon';
 
-export function CatalogCard({ catalog, language }: { catalog: Catalog; language: Language }) {
-  const artwork = getCatalogArtwork(catalog.id);
+export function CatalogCard({
+  learningPath,
+  language,
+}: {
+  learningPath: LearningPath;
+  language: Language;
+}) {
+  const { id, title, description, lessons, featured } = learningPath;
+  const artwork = getCatalogArtwork(id);
+  const lessonLabel =
+    language === 'fr'
+      ? lessons.length === 1
+        ? 'leçon'
+        : 'leçons'
+      : lessons.length === 1
+        ? 'lesson'
+        : 'lessons';
   return (
     <Link
       to="/{-$lang}/$catalogId/"
-      params={{ lang: languageSegment(language), catalogId: catalog.id }}
+      params={{ lang: languageSegment(language), catalogId: id }}
       className="catalog-feature-card"
     >
       {artwork && (
@@ -22,11 +37,16 @@ export function CatalogCard({ catalog, language }: { catalog: Catalog; language:
         />
       )}
       <div className="catalog-feature-copy">
-        <h3>{catalog.title[language]}</h3>
-        <p>{catalog.description[language]}</p>
+        {featured && (
+          <span className="featured-path-label">
+            {language === 'fr' ? 'Par où commencer' : 'Start here'}
+          </span>
+        )}
+        <h3>{title[language]}</h3>
+        <p>{description[language]}</p>
         <span className="catalog-guide-count">
           <HandbookIcon name="book" />
-          {catalog.guides.length} {catalog.guides.length === 1 ? 'guide' : 'guides'}
+          {lessons.length} {lessonLabel}
         </span>
       </div>
     </Link>

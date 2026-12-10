@@ -1,50 +1,25 @@
+L’assistant de support dispose de guides de connexion datés, d’un ticket synthétique consultable en lecture seule et d’une règle : une personne confirme les changements importants au compte. Où stocker les vecteurs consultables et les informations documentaires ? Cette leçon explique le rôle d’une base vectorielle, les cas où elle est utile et ceux où une base existante ou une recherche plus simple suffit.
 
-Votre démo RAG a l'air brillante jusqu'au jour où elle répond avec le bon paragraphe, mais pour le mauvais client, la mauvaise langue ou la mauvaise version produit. Quand ça arrive, je n'accuse pas d'abord les embeddings. J'accuse le stockage, parce que la retrieval casse dès que les filtres, les suppressions et les mises à jour ressemblent à des rustines.
+## Ce que contient le stockage
 
-Je choisis une base vectorielle sur la friction opérationnelle, pas sur des captures de benchmark. Si une équipe tourne déjà sur [pgvector](https://github.com/pgvector/pgvector), je commencerais là, parce que les vecteurs restent à côté des données relationnelles, des sauvegardes et des permissions déjà en place. Je passe sur [filtres Qdrant](https://qdrant.tech/documentation/concepts/filtering/) quand la retrieval filtrée devient le vrai produit et que je veux un store pensé autour du filtrage de payload, pas bricolé après coup. Je ne prends [Pinecone serverless](https://docs.pinecone.io/guides/index-data/indexing-overview) que si l'équipe veut vraiment une surface managée et accepte la facture supplémentaire qui va avec. [filtres Weaviate](https://weaviate.io/developers/weaviate/search/filters) devient intéressant quand la forme de son API de recherche colle déjà au produit et m'évite du code d'intégration.
+Un modèle d’embedding transforme chaque morceau de texte sélectionné en vecteur. Le système de récupération doit associer ce vecteur à un identifiant stable et à des métadonnées utiles : document, langue, date et périmètre d’accès, par exemple. Une base vectorielle stocke ou indexe les vecteurs et permet la recherche de plus proches voisins ; les produits conservent souvent aussi des champs de contenu et, selon leur configuration, le texte ou sa référence. Le [guide OpenAI sur les embeddings](https://platform.openai.com/docs/guides/embeddings) présente les vecteurs ; le [guide de filtrage Qdrant](https://qdrant.tech/documentation/concepts/filtering/) montre pourquoi les métadonnées font partie de la récupération et ne sont pas décoratives.
 
-La partie que presque tout le monde saute est la moins glamour. Est-ce que tu peux upsert le même chunk sans créer de doublons ? Est-ce que tu peux filtrer par tenant, langue et version dans une seule requête ? Est-ce que tu peux supprimer proprement un document quand une page de politique change ? Si ces réponses restent floues, la base dégrade déjà ta qualité de retrieval.
+Pour l’assistant de support, l’enregistrement doit permettre de retrouver le passage approuvé sur la récupération, de savoir s’il est actuel et de conserver sa source. Un vecteur sans lien fiable vers le document rend le résultat difficile à examiner. La mise à jour ou la suppression d’une source doit également modifier l’enregistrement consultable ; sinon une consigne périmée peut rester candidate.
 
-| Base     | Types d'index                                              | Filtrage                                                              | Déploiement                                            | Idéal pour                                                                                                       |
-| -------- | ---------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Pinecone | Index ANN managés derrière un service hébergé              | Bon filtrage de métadonnées, mais dans une boîte noire managée        | Cloud managé                                           | Les équipes qui veulent presque zéro ops et acceptent la facture fournisseur                                     |
-| Weaviate | HNSW plus fonctions de recherche hybride                   | Filtres structurés solides et API de requête expressive               | Managé ou auto-hébergé                                 | Les produits qui veulent de la recherche sémantique avec une API riche dès le départ                             |
-| Qdrant   | HNSW avec recherche pensée autour du payload               | Excellent filtrage sur le payload, très orienté retrieval             | Managé ou auto-hébergé                                 | Les usages multi-tenant ou très filtrés, où la qualité du filtrage fait partie du produit                        |
-| pgvector | IVFFlat ou HNSW dans Postgres                              | Tout ce que SQL et JSONB peuvent exprimer, et c'est souvent suffisant | Postgres auto-hébergé ou Postgres managé déjà en place | Les équipes qui font déjà confiance à Postgres et veulent garder les vecteurs près des données transactionnelles |
-| Chroma   | Index vectoriels légers en local                           | Filtres de métadonnées basiques                                       | Local-first, très simple à lancer                      | Les prototypes, notebooks et petits systèmes où la vitesse de mise en route prime                                |
-| Milvus   | IVF, HNSW, DiskANN et autres options ANN pour gros volumes | Bon filtrage de métadonnées, pensé pour des systèmes plus massifs     | Auto-hébergé ou managé via Zilliz Cloud                | Les charges à grande échelle qui justifient un stack vectoriel dédié                                             |
+## Choisir la solution la plus simple adaptée
 
-Avant de débattre des fournisseurs pendant des semaines, voilà la forme SQL que je mettrais en production en premier sur Postgres.
+Si l’organisation utilise déjà PostgreSQL et que la charge de récupération est modeste, [pgvector](https://github.com/pgvector/pgvector) permet de garder les vecteurs près des enregistrements relationnels. Le SQL courant peut réunir identifiant, version et autres métadonnées ; la [documentation PostgreSQL sur l’indexation JSONB](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING) explique comment indexer des métadonnées structurées. Cela peut réduire le nombre de systèmes à exploiter, mais ne dispense pas de mesurer la qualité de récupération ni de gérer l’index et les mises à jour.
 
-```sql
-create extension if not exists vector;
+Un service vectoriel dédié peut convenir si la recherche vectorielle, le filtrage, le volume d’écriture ou l’isolation opérationnelle requièrent leur propre capacité et leurs propres processus. Comparez les besoins réels au lieu de supposer qu’un produit est meilleur que les autres : [Qdrant](https://qdrant.tech/documentation/concepts/filtering/), [Weaviate](https://weaviate.io/developers/weaviate/search/filters) et [Pinecone](https://docs.pinecone.io/guides/index-data/indexing-overview) documentent différentes façons de gérer la récupération et les métadonnées. Un petit prototype peut utiliser un index en mémoire ; pour une petite collection d’étiquettes exactes ou de numéros de ticket, une base relationnelle ou un index lexical peut suffire. Une base vectorielle fournit du stockage et de la recherche, pas tout le système RAG.
 
-create table knowledge_chunks (
-  id uuid primary key,
-  tenant_id text not null, -- frontière de sécurité pour une retrieval multi-tenant
-  document_id text not null,
-  chunk_index integer not null,
-  content text not null,
-  metadata jsonb not null default '{}'::jsonb,
-  embedding vector(1536) not null -- remplace 1536 par la dimension réelle du modèle
-);
+## Garder les filtres et les mises à jour corrects
 
-create index knowledge_chunks_embedding_idx
-on knowledge_chunks using hnsw (embedding vector_cosine_ops);
+Des métadonnées comme la langue et la date du document aident à réduire les candidats, mais le contrôle d’accès est une frontière de sécurité. Limitez les résultats aux enregistrements que la personne actuelle est autorisée à voir avant que leur contenu n’atteigne le modèle ; ne comptez pas sur un prompt demandant au modèle d’ignorer les résultats restreints. Testez aussi les mises à jour et les suppressions : une révision du guide doit remplacer ou supplanter l’ancienne version de façon prévisible, tout en conservant la provenance nécessaire à la vérification.
 
-create index knowledge_chunks_metadata_idx
-on knowledge_chunks using gin (metadata jsonb_path_ops);
+Le modèle ne doit recevoir que des passages actuels et autorisés, ainsi qu’un ticket synthétique en lecture seule si nécessaire. Il peut expliquer les consignes, mais une personne confirme le changement de compte. Si les embeddings doivent être recalculés après une modification de modèle ou de source, planifiez cette ingestion et vérifiez les [limites de débit](https://platform.openai.com/docs/guides/rate-limits) du fournisseur ; ne supposez pas que la base actualise les vecteurs toute seule.
 
-select id, document_id, chunk_index, content
-from knowledge_chunks
-where tenant_id = $2 -- tenant ou workspace courant
-  and metadata @> '{"language":"en","version":"2026-05"}'
-order by embedding <=> $1 -- $1 est l'embedding de la requête
-limit 5; -- top-k avant reranking ou assemblage du prompt
-```
+## À retenir
 
-Cette forme tient parce que [embeddings OpenAI](https://platform.openai.com/docs/guides/embeddings) explicite la dimension du modèle, et que [index JSONB](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING) garde les filtres de métadonnées rapides au lieu de les transformer en scans de table. Je traite `tenant_id` comme une frontière de sécurité, pas comme une métadonnée pratique. Si un seul chemin de requête peut l'oublier, tu as déjà ouvert une fuite.
-
-Le piège de coût se trouve souvent hors de la base. Ré-embedder un gros corpus reste un travail d'API, donc vérifie les [limites de débit](https://platform.openai.com/docs/guides/rate-limits) de ton fournisseur avant de lancer un backfill qui se bloque à mi-chemin.
-
-Ma règle est simple : commence avec pgvector si tu fais déjà confiance à Postgres et que ta retrieval reste saine avec un index vectoriel et un index de métadonnées. Passe sur une base vectorielle dédiée quand la recherche filtrée, le volume d'écriture ou l'isolation opérationnelle deviennent une douleur hebdomadaire. Si tu passes plus de temps à soigner la couche de stockage qu'à améliorer la pertinence, c'est le seuil où un système spécialisé commence à mériter son coût.
+- Une base vectorielle stocke ou indexe des vecteurs pour la recherche ; ce n’est pas toute la chaîne RAG.
+- Commencez par l’infrastructure que vous savez exploiter, si elle répond aux besoins de filtre, de mise à jour et de recherche.
+- Vérifiez les permissions, les dates, les sources et les suppressions avant d’ancrer les réponses.

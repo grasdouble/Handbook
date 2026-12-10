@@ -1,48 +1,18 @@
+Une phrase d’un guide de connexion indique qu’un code de récupération n’expire qu’après une condition décrite au début du passage suivant. Si une frontière sépare ces faits, l’assistant risque de retrouver une consigne incomplète. Dans cette leçon, vous apprendrez à utiliser le chevauchement uniquement pour corriger une perte de contexte constatée, et non comme réglage universel.
 
-Tu as la bonne question, la réponse existe dans la source, et pourtant le retriever la rate parce qu'une phrase a été coupée entre deux chunks. C'est là que l'overlap devient utile. Je m'en sers pour protéger le sens aux bords des chunks, pas pour donner un air intelligent au pipeline.
+## Décidez si une frontière exige un chevauchement
 
-Je pars d'un overlap modeste parce que zéro reste la manière la plus rapide de perdre du contexte en bordure, alors qu'un overlap énorme remplit l'index de quasi-doublons. Les [splitters LangChain](https://python.langchain.com/docs/concepts/text_splitters/) et les [node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) exposent ce réglage comme un vrai paramètre pour cette raison. Et je garde le guide [OpenAI embeddings](https://platform.openai.com/docs/guides/embeddings) en tête pendant le réglage : les tokens répétés restent des tokens en entrée, donc ils augmentent le coût d'embedding et le volume stocké avant même d'améliorer le retrieval.
+Le chevauchement répète une portion de chunks voisins. Il peut préserver une expression, une définition ou une condition coupée par une séparation mécanique, mais il ne corrige ni une mauvaise extraction, ni un contenu source absent, ni une frontière placée au milieu d’un tableau. Essayez d’abord une frontière sensible à la structure : gardez ensemble une réponse complète, un tour de parole ou une courte section. Des limites naturelles solides peuvent ne nécessiter aucun chevauchement. Si un long passage doit être séparé, choisissez le segment répété dans la même unité que celle utilisée pour la taille des chunks, par exemple les tokens, et conservez assez de texte pour retrouver le sens dépendant de la frontière. Ne recopiez pas un pourcentage fixe d’un autre corpus : le chevauchement utile dépend de la structure des sources et des questions.
 
-Mon point de départ est 10 à 15 % de la taille du chunk. C'est suffisant pour des docs où une idée déborde sur le paragraphe suivant, sans noyer les résultats de recherche sous des clones. Je descends quand le document a déjà une structure solide, avec des titres, des sections d'API ou des tours de parole nets. Je monte seulement pour de l'OCR sale ou des transcriptions brouillonnes où les frontières sont peu fiables. Si tu as besoin d'un overlap énorme sur un contenu propre, je corrigerais le splitter avant de retoucher le pourcentage.
+Il a un coût direct. Le texte répété est ré-embeddé et stocké une nouvelle fois ; un chevauchement plus large peut donc augmenter le traitement et créer plusieurs résultats de recherche presque identiques. Les concepts de [splitters LangChain](https://python.langchain.com/docs/concepts/text_splitters/) et les [node parsers LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/) exposent ce choix ; le [guide embeddings d’OpenAI](https://platform.openai.com/docs/guides/embeddings) explique pourquoi les tokens répétés ne sont pas gratuits. Conservez les identifiants source et les offsets afin qu’une étape ultérieure reconnaisse les passages voisins. Ne dédupliquez pas simplement parce que deux chunks partagent quelques mots : ils peuvent contenir des étapes ou des preuves distinctes.
 
-Si tu veux la version terrain, voilà comment les pourcentages se comportent le plus souvent :
+## Vérifiez le rappel et le contexte répété
 
-| Overlap % | Tokens recouverts                           | Continuité                       | Risque de duplication | Je le recommande pour                                                     |
-| --------- | ------------------------------------------- | -------------------------------- | --------------------- | ------------------------------------------------------------------------- |
-| 0 %       | 0                                           | Faible aux frontières des chunks | Nul                   | Docs très structurés avec des coupures naturelles évidentes               |
-| 5–10 %    | ~50 à 100 tokens par chunk de 1 000 tokens  | Souvent suffisant                | Faible                | Docs bien structurés, références d'API, notes avec tours de parole clairs |
-| 10–15 %   | ~100 à 150 tokens par chunk de 1 000 tokens | Bon réglage par défaut           | Modéré                | La plupart des documents rédigés, contenus support, docs internes         |
-| 20 % et + | 200+ tokens par chunk de 1 000 tokens       | Très forte                       | Élevé                 | OCR sale, transcriptions ou sources aux frontières peu fiables            |
+Utilisez un ticket synthétique de connexion, en lecture seule, dont la réponse traverse réellement la frontière envisagée. Notez si la preuve source attendue apparaît dans les candidats avant et après le changement de chevauchement. Vérifiez aussi si les premiers résultats répètent désormais la même phrase, si les deux faits restent représentés et quelle quantité de texte supplémentaire entre dans le prompt. Le résultat attendu est que la réponse dépendante de la frontière devienne récupérable sans que des copies occupent la place d’autres preuves pertinentes. Si le rappel ne progresse pas, retirez le chevauchement et revoyez plutôt la frontière ou l’extraction.
 
-Ce choix mène au piège que la plupart des guides sautent : la déduplication après le retrieval. L'overlap peut améliorer le rappel, mais il augmente aussi la probabilité que tes premiers résultats soient quatre variantes du même passage. Je préfère dédupliquer les hits qui se recouvrent avant d'assembler le prompt plutôt que d'augmenter `topK` et de payer pour du contexte répété.
+Après la recherche, regroupez uniquement les résultats qui couvrent la même portion source ou sont des doublons avérés, tout en conservant les passages voisins distincts lorsque chacun apporte une preuve. Si votre store expose les offsets, comparez-les ; sinon, comparez le contenu normalisé avec prudence et gardez l’identité de citation. La déduplication n’autorise pas à éliminer l’unique passage qui contient une condition. Une personne doit pouvoir suivre la citation jusqu’au guide produit daté avant de confirmer une modification conséquente de compte. Gardez le chevauchement, la taille des chunks, le nombre de candidats et le reranking comme des réglages distincts : vous pourrez ainsi expliquer l’effet de chacun.
 
-Voici le helper que je sors dès que l'overlap commence à produire des clones.
-
-```ts
-type RetrievedChunk = {
-  id: string;
-  sourceId: string; // original document identifier
-  start: number; // inclusive character or token offset
-  end: number; // exclusive character or token offset
-};
-
-export function dedupeOverlappingChunks(
-  chunks: RetrievedChunk[],
-  maxOverlapRatio = 0.6 // drop later chunks that overlap more than 60%
-) {
-  return chunks.filter((chunk, index, all) => {
-    return !all.slice(0, index).some((prev) => {
-      if (prev.sourceId !== chunk.sourceId) return false;
-
-      const sharedSpan = Math.max(0, Math.min(prev.end, chunk.end) - Math.max(prev.start, chunk.start));
-      const smallerSpan = Math.min(prev.end - prev.start, chunk.end - chunk.start);
-
-      return smallerSpan > 0 && sharedSpan / smallerSpan > maxOverlapRatio;
-    });
-  });
-}
-```
-
-Je l'exécute après le retrieval et avant l'assemblage du prompt, pour garder le gain de rappel sans gonfler la fenêtre de contexte finale. Si ton vector store renvoie déjà les offsets des passages, c'est peu coûteux à ajouter. Sinon, je hash le texte normalisé et je supprime les voisins quasi identiques à cette étape.
-
-Ma règle : commence à 10 %, mets zéro seulement quand les documents ont de vraies frontières naturelles, et méfie-toi au-delà de 20 %. Si le retrieval a besoin de plus pour fonctionner, le vrai problème vient en général de la qualité du chunking, pas de l'overlap.
+## À retenir
+- Utilisez le chevauchement quand l’évaluation montre qu’un fait important se perd à la frontière.
+- Des frontières structurelles solides peuvent s’en passer ; évitez les pourcentages fixes par défaut.
+- Mesurez la preuve récupérée et le contexte dupliqué, puis retirez les répétitions inutiles.

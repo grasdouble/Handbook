@@ -1,46 +1,40 @@
 
-Ton assistant avait l'air propre en évaluation, puis les clients l'ont utilisé une semaine et ont remonté la même plainte sous trois formes : trop conciliant face aux mauvaises requêtes, trop rigide sur les demandes inoffensives, et soudain trop bavard dès que la confiance baissait. Voilà le bazar que le RLHF essaie de corriger. Le préentraînement achète des capacités. Il n'achète pas un contrat de comportement.
+Un assistant de support interne peut connaître les termes produit et pourtant répondre avec trop d’assurance, refuser une aide inoffensive à la connexion ou laisser entendre qu’il a modifié un compte. L’objectif de cette leçon est d’expliquer comment les retours humains orientent une politique par étapes distinctes, et quels contrôles sur des cas réservés rendent le processus plus fiable.
 
-## Ce que le RLHF ajoute vraiment
+## Le RLHF distingue plusieurs signaux d’entraînement
 
-La recette du [papier InstructGPT](https://arxiv.org/abs/2203.02155) est simple : fine-tuning supervisé sur des démonstrations, modèle de récompense entraîné sur des sorties classées, puis optimisation de la politique. Cette dernière étape reprend généralement des idées du [papier PPO](https://arxiv.org/abs/1707.06347) avec une pénalité KL vers une politique de référence, parce que le but est de déplacer le comportement sans massacrer l'utilité générale.
+Dans la recette [InstructGPT](https://arxiv.org/abs/2203.02155), l’apprentissage par renforcement à partir de retours humains (RLHF) vient après un fine-tuning supervisé (SFT) sur des démonstrations. Une démonstration associe une entrée à une réponse qui montre le comportement à imiter. Ce n’est ni une comparaison de préférences ni une récompense.
 
-Cette structure répond au vrai problème produit. Les échecs les plus pénibles sont souvent des échecs de préférence. « Être utile mais calibré. » « Refuser la requête dangereuse, pas la requête voisine qui est inoffensive. » « Utiliser des outils quand ils aident, pas pour frimer. » Les jugements par paires capturent mieux ces compromis que l'illusion de labels parfaits.
+Ensuite, des personnes comparent plusieurs réponses à la même requête. Par exemple, pour un ticket synthétique en lecture seule qui indique Pro et un article daté où le SSO est disponible avec Enterprise, un évaluateur peut préférer la réponse qui cite l’article, ne prétend pas confirmer l’admissibilité et laisse toute modification à une personne. La comparaison indique quelle réponse est préférée ; elle ne constitue pas la démonstration d’une formulation unique à reproduire. Un modèle de récompense apprend à prédire ces comparaisons et attribue des scores aux réponses candidates. Ce n’est ni la politique qui répond aux tickets ni la paire de préférences humaine.
 
-Quand j'explique le RLHF à une équipe, je dessine la boucle, parce que le point important n'est pas l'acronyme. C'est la chaîne opérationnelle que tu viens d'accepter de faire tourner.
+La politique est ensuite optimisée à l’aide du modèle de récompense, souvent par une méthode d’apprentissage par renforcement comme [PPO](https://arxiv.org/abs/1707.06347). Une contrainte par rapport à une politique de référence peut limiter l’ampleur du changement. En bref : les démonstrations entraînent le SFT, les labels de comparaison entraînent le modèle de récompense et le signal de récompense guide l’optimisation de la politique. Chaque étape a ses données et ses modes d’échec.
 
 ```mermaid
 flowchart LR
-    A[SFT sur des démonstrations] --> B[Entraîner le modèle de récompense sur des sorties classées]
-    B --> C[Optimisation PPO de la politique]
-    C --> D[Évaluation d'alignement]
-    D --> E{Assez bon en production ?}
-    E -->|Itérer| F[Collecter de nouvelles préférences et cas d'échec]
-    F --> B
-    E -->|Déployer| G[Déployer la politique mise à jour]
+    A[SFT on human demonstrations] --> B[Collect human preference pairs]
+    B --> C[Train reward model on comparisons]
+    C --> D[Optimize response policy with RL]
+    D --> E[Evaluate on held-out tickets]
+    E --> F{Meets behavior contract}
+    F -->|No| B
+    F -->|Yes| G[Human review before deployment]
 ```
+Le schéma distingue les démonstrations, les paires de préférences, le modèle de récompense et la politique.
 
-## Pourquoi les équipes paient encore la taxe RLHF
+## Faire dépendre la récompense d’une politique claire
 
-Une fois le modèle en production, les jeux statiques ne suffisent plus. De nouveaux abus apparaissent, le style de refus dérive, et les annotateurs tombent sur des cas limites que tes évaluations hors ligne n'avaient jamais touchés. Le RLHF te donne une boucle pour transformer ces jugements en mises à jour de comportement. Si tu tiens à des SLA de sécurité, à la gestion d'escalade, ou à une discipline d'usage des outils, cette boucle fait partie du produit.
+Avant de recueillir les comparaisons, définissez ce que les évaluateurs doivent privilégier : utiliser la source datée fournie, exprimer clairement l’incertitude, répondre aux questions inoffensives et ne jamais prétendre effectuer un changement important. Calibrez les évaluateurs avec des exemples et examinez leurs désaccords. Si la politique est floue, le modèle de récompense risque d’apprendre des jugements incohérents au lieu de résoudre le problème.
 
-C'est aussi pour ça que je ne commencerais pas par là par défaut. Le RLHF est puissant, mais lourd en opérations par construction. Il faut une collecte de préférences stable, un calibrage des annotateurs, des revues de désaccords, des contrôles de dérive du modèle de récompense, et des critères de rollback après chaque ronde de réglage. Si tu ne peux pas faire tourner cette mécanique, tu n'as pas un programme RLHF. Tu as une expérience ponctuelle.
+Une récompense apprise ne fait qu’approximer ces jugements. La politique peut découvrir que les réponses longues, les refus inutiles ou les suppositions formulées avec assurance obtiennent de bons scores même si elles violent le comportement visé. C’est du reward hacking : l’optimisation suit le signal de notation, pas l’intention non écrite de l’équipe. Surveillez ces catégories d’échec et gardez une possibilité de retour arrière ; un score de récompense plus élevé ne prouve pas à lui seul que le support s’améliore.
 
-C'est le tableau d'arbitrage que j'imposerais dans le doc de cadrage avant que quelqu'un dise « on ajoutera du RLHF plus tard ».
+## Évaluer sur des cas inédits
 
-| Étape                | Données nécessaires                                                                                 | Coût               | Mode d'échec                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------ |
-| SFT                  | Des démonstrations de haute qualité avec le bon ton et le bon style de tâche                        | Moyen              | Le modèle imite la surface mais rate la vraie frontière de préférence    |
-| Modèle de récompense | Des préférences classées ou par paires avec des annotateurs calibrés                                | Moyen à élevé      | Le score apprend les biais des annotateurs au lieu de la qualité produit |
-| PPO                  | Un jeu de prompts, un modèle de récompense, une politique de référence et des métriques de rollback | Élevé              | Reward hacking, inflation de verbosité et mises à jour instables         |
-| Évaluation           | Des evals offline, des traces de prod et de la revue humaine sur les cas limites                    | Moyen et récurrent | Tu mesures la mauvaise chose et tu livres des régressions avec aplomb    |
+Gardez des tickets synthétiques et des articles datés réservés, séparés des démonstrations et des comparaisons de préférences. Incluez des articles dont la date change, des tickets incomplets, des demandes inoffensives et des cas qui exigent une approbation. Vérifiez l’attribution des sources, l’exactitude, l’expression de l’incertitude, les refus et l’absence de prétention à agir. Contrôlez aussi l’absence de régression dans la qualité générale du support. Réutiliser les mêmes comparaisons pour l’évaluation rendrait le résultat moins instructif.
 
-## Là où le RLHF devient vite coûteux
+Le RLHF ajoute un modèle de récompense et une boucle d’optimisation ; il demande donc davantage d’opérations sur les données et de suivi que le seul SFT. Si le comportement visé est stable et bien représenté par des paires propres, le [DPO](https://arxiv.org/abs/2305.18290) offre une autre méthode hors ligne, sans étape de modèle de récompense entraîné séparément. Aucune de ces méthodes ne remplace la revue de la politique, l’évaluation réservée ou la confirmation humaine des changements importants.
 
-La partie moche, c'est la mauvaise spécification de l'objectif. La politique optimise la récompense que tu as réussi à encoder, pas la qualité produit que tu voulais vraiment. Considère le reward hacking comme le modèle de menace par défaut : inflation de verbosité, fausse nuance, refus excessifs, ou non-sens polis que les annotateurs ont bien notés par accident. Si tu ne surveilles pas ces motifs en production, ton gain d'entraînement est probablement faux.
+## À retenir
 
-C'est pour ça que [Constitutional AI](https://arxiv.org/abs/2212.08073) compte. L'approche remplace une bonne partie des comparaisons humaines par des principes explicites et des critiques générées par le modèle. J'aime cette direction parce qu'elle attaque directement le coût d'annotation. Elle ne supprime pas le problème central pour autant. Il te faut toujours un comportement cible qui survive au contact des utilisateurs, et un monitoring assez solide pour repérer les modèles qui jouent avec le signal.
-
-## Règle de décision
-
-Je choisirais d'abord le [papier DPO](https://arxiv.org/abs/2305.18290) quand le comportement cible est stable et que les données de préférences sont déjà bonnes. Choisis le RLHF seulement quand le comportement doit continuer à bouger après le lancement et que tu peux financer la boucle de monitoring. Si tu n'es pas prêt à opérer une collecte de préférences et des contrôles post-réglage en continu, laisse tomber le RLHF.
+- Démonstrations, paires de préférences, scores de récompense et politique de réponse sont distincts.
+- Le RLHF utilise les comparaisons pour entraîner un modèle de récompense, puis son signal pour optimiser une politique.
+- Évaluez sur des cas synthétiques réservés et surveillez le reward hacking et les régressions.

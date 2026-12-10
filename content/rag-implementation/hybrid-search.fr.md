@@ -1,59 +1,30 @@
+La recherche dense comprend une paraphrase, mais peut rater le code exact `AUTH-17` dans un ticket support synthétique sur la connexion. Dans cette leçon, vous apprendrez à ajouter une recherche par mots-clés uniquement si l’évaluation révèle une lacune d’exact match que la recherche vectorielle et le nettoyage des sources n’expliquent pas.
 
-La recherche sémantique paraît brillante jusqu'au jour où un utilisateur colle `ERR-8492`, une clause contractuelle ou un SKU interne. À ce moment-là, le retriever dense qui brillait en démo rate le seul chunk utile, et la vieille recherche par mots-clés reprend soudain un air très adulte.
+## Diagnostiquez avant de combiner les signaux
 
-Je ne choisis pas la recherche hybride dès le premier jour. Je vérifie d'abord si le chunking, les métadonnées ou des alias manquants expliquent déjà les ratés. Je l'ajoute seulement quand les échecs sont clairement des problèmes d'exact match : identifiants, acronymes rares et formulations où [BM25](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-similarity.html) doit prendre l'avantage, pendant que la recherche dense continue de gérer les paraphrases.
+Examinez d’abord la requête en échec, le guide daté, son texte nettoyé, les filtres de métadonnées et les alias. Un code absent du passage indexé ne sera pas récupéré en changeant la méthode de classement. Si le code est bien présent, mais que la recherche dense le rate, la recherche lexicale peut compléter la similarité sémantique : BM25 aide pour les identifiants, les termes rares et les formulations exactes, tandis que la recherche dense peut trouver une paraphrase. Consultez la documentation sur la [similarité BM25](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-similarity.html), la [recherche hybride Pinecone](https://docs.pinecone.io/guides/search/hybrid-search) et la [recherche hybride Weaviate](https://docs.weaviate.io/weaviate/search/hybrid).
 
-Quand ce motif apparaît vraiment, je veux un backend qui expose déjà les deux signaux. [Pinecone hybrid](https://docs.pinecone.io/guides/search/hybrid-search) combine recherche dense et lexicale, et [Weaviate hybrid](https://docs.weaviate.io/weaviate/search/hybrid) combine recherche vectorielle et BM25F. En revanche, je n'utilise pas la fusion par score pondéré comme choix par défaut, parce que les plages de scores dérivent d'un système à l'autre et Pinecone avertit explicitement que les valeurs denses et creuses ne sont pas normalisées sur la même échelle. Mon premier choix reste [RRF](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html), parce qu'il fusionne des positions de rang au lieu de faire semblant que les scores bruts sont comparables.
-
-Avant même de toucher à l’implémentation, je veux avoir le tableau des compromis sous les yeux :
-
-| Méthode                     | Forces                                                              | Faiblesses                                                                   | Idéal pour                                                         |
-| --------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| BM25                        | Excellent sur les termes exacts, identifiants, clauses et acronymes | Rate les paraphrases et la similarité sémantique                             | Codes d’erreur, SKU, clauses juridiques, jargon rare               |
-| Recherche vectorielle dense | Très bonne sur les paraphrases et la proximité conceptuelle         | Faible dès qu’il faut retrouver une aiguille exacte ou un identifiant opaque | Questions en langage naturel, formulations floues                  |
-| Hybride                     | Couvre à la fois les ratés lexicaux et sémantiques                  | Plus de pièces mobiles, scoring plus pénible, latence qui dérive vite        | Corpus mixtes où exact match et paraphrases comptent tous les deux |
-
-Voici la forme que je mettrais en prod d'abord, avant d'ajouter un reranker ou plus de réglages :
-
-```ts
-type HybridSearchArgs = {
-  query: string;
-  tenantId: string;
-  limit?: number;
-};
-
-async function hybridSearch({ query, tenantId, limit = 8 }: HybridSearchArgs) {
-  const candidateCount = 20; // petit pool pour garder la latence et le coût du rerank sous contrôle
-
-  const [denseHits, sparseHits] = await Promise.all([
-    vectorStore.search(query, {
-      topK: candidateCount, // rappel sémantique pour les paraphrases
-      filter: { tenantId }, // applique le périmètre d'accès avant la fusion
-    }),
-    keywordStore.search(query, {
-      topK: candidateCount, // rappel exact pour les codes et les acronymes
-      filter: { tenantId }, // applique la même frontière côté BM25
-    }),
-  ]);
-
-  const merged = reciprocalRankFusion([{ hits: denseHits }, { hits: sparseHits }], { rankConstant: 60 });
-
-  return merged.slice(0, limit);
-}
-```
-
-Et si quelqu’un dans l’équipe croit encore que « hybride » veut juste dire « faire une moyenne de deux scores », voilà le schéma que je dessine au tableau :
+Appliquez les mêmes filtres de langue, produit, date et accès aux deux branches avant de combiner leurs résultats. Ne transmettez pas un passage interne à la fusion en comptant sur une étape ultérieure pour sécuriser le traitement. Les scores denses et lexicaux ont souvent des échelles différentes : en faire la moyenne suppose une comparabilité qui peut ne pas exister. La fusion réciproque des rangs (RRF) combine plutôt les positions : pour chaque candidat, additionnez une contribution liée à son rang dans chaque liste, avec une constante de rang choisie de façon cohérente dans l’implémentation. Cette méthode évite de comparer directement les échelles de scores, mais ne garantit pas une liste fusionnée correcte. Conservez l’identité de chaque source pour réunir les apparitions du même chunk.
+La [documentation RRF](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html) décrit la fusion de rangs. Appliquez les contraintes d’accès avec les [filtres de métadonnées Pinecone](https://docs.pinecone.io/guides/search/filter-by-metadata) ou les [filtres Weaviate](https://docs.weaviate.io/weaviate/search/filters) pris en charge par votre store.
 
 ```mermaid
 flowchart LR
-  A[Requête] --> B[Scores BM25]
-  A --> C[Scores denses]
-  B --> D[Fusion RRF ou pondérée]
+  A[Support query] --> B[Dense retrieval]
+  A --> C[BM25 retrieval]
+  B --> D[RRF rank fusion]
   C --> D
-  D --> E[Rerank]
-  E --> F[Résultats finaux]
+  D --> E[Candidate list]
+  E --> F[Optional reranking]
 ```
+Ce flux sépare la génération des candidats du reranking, qui intervient éventuellement ensuite.
 
-Garde un pool de candidats serré. Dès que tu pousses les deux retrievers à `topK=100`, tu le paies en latence, en coût de rerank et en temps de debug. Je considère aussi le filtrage au moment de la requête comme non négociable : [Pinecone filters](https://docs.pinecone.io/guides/search/filter-by-metadata) et [Weaviate filters](https://docs.weaviate.io/weaviate/search/filters) permettent tous deux d'appliquer les limites de tenant ou d'accès avant la fusion, ce qui est plus sûr qu'un filtrage après coup.
+## Évaluez les lacunes d’exact match
 
-Ma règle est simple : reste sur les vecteurs seuls tant que les ratés d'exact match n'apparaissent pas de façon répétée dans les logs d'évaluation, puis ajoute l'hybride avec RRF et un petit pool de candidats. Si l'hybride n'a l'air convaincant qu'après une pile de réglages, c'est surtout ta couche de recherche qui réclame un meilleur chunking, de meilleures métadonnées ou une vraie gestion des synonymes.
+Utilisez des tickets synthétiques en lecture seule pour deux types de requête : l’une pose naturellement une question sur une procédure de connexion, l’autre inclut un code connu du guide daté. Comparez les résultats d’une recherche dense seule aux candidats fusionnés. Vérifiez si chaque passage source attendu entre dans la liste, si les deux branches appliquent le même filtre d’accès et si la fusion évite de remplir la liste de chunks en double. Ne concluez pas à une amélioration à partir d’un seul exemple ; utilisez un petit jeu représentatif et examinez aussi les échecs.
+
+Choisissez le nombre de candidats et les réglages RRF selon le rappel, la latence et le budget de contexte réellement observés, plutôt que de recopier un `topK` fixe. Une liste plus large peut faire apparaître des passages pertinents, mais coûte du temps et peut alourdir le travail de reranking. Si le bon guide n’apparaît dans aucune branche, corrigez d’abord l’extraction, l’indexation, les métadonnées ou les alias de requête. S’il apparaît mais se classe trop bas, envisagez la fusion ou l’étape de reranking distincte. Préservez les filtres avant la fusion, dédupliquez à partir de l’identité des chunks plutôt que de leur seule ressemblance textuelle, et gardez une liste finale assez courte pour être examinée. Une personne confirme toute modification conséquente : un résultat de recherche est une preuve, pas une autorisation.
+
+## À retenir
+- Ajoutez les mots-clés pour des ratés d’exact match constatés, pas par défaut.
+- Filtrez l’accès avant la fusion et combinez les rangs plutôt que des scores bruts incomparables.
+- Réglez la profondeur des candidats sur l’évaluation ; la fusion ne trouve pas un contenu absent des deux branches.

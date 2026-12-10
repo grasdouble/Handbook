@@ -6,7 +6,7 @@ import { pageHead } from '../locale';
 
 export const Route = createFileRoute('/{-$lang}/guides')({
   validateSearch: normalizeFilters,
-  search: { middlewares: [stripSearchParams({ tags: [], difficulty: [] })] },
+  search: { middlewares: [stripSearchParams({ topics: [], difficulty: [] })] },
   head: ({
     match: {
       context: { language },
@@ -15,8 +15,8 @@ export const Route = createFileRoute('/{-$lang}/guides')({
     pageHead(
       language,
       'guides/',
-      'Guides',
-      language === 'fr' ? 'Tous les guides du Handbook.' : 'All Handbook guides.',
+      language === 'fr' ? 'Toutes les leçons' : 'All lessons',
+      language === 'fr' ? 'L’index des leçons du Handbook.' : 'The Handbook lesson index.',
     ),
   component: GuidesIndexRoute,
 });

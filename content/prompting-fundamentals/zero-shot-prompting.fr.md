@@ -1,32 +1,34 @@
 
-Vous demandez un label court, et le modèle vous renvoie un mini essai avec des opinions que vous n'avez jamais demandées. Ce genre d'écart est courant quand on débute, et le zero-shot prompting est le premier correctif que j'essaierais.
+Reprenez la tâche de classement de tickets de la leçon précédente. Le message est : « Le tableau de bord est clair, mais l'export de mes factures affiche une erreur. » Vous voulez obtenir l'un des quatre labels, sans avoir montré au modèle de paires de tickets et de réponses.
 
-Le **zero-shot prompting** consiste à demander à un modèle d'accomplir une tâche avec des instructions seules, sans exemple résolu dans le prompt, ce qui correspond à la présentation de [Gemini](https://ai.google.dev/gemini-api/docs/prompting-strategies). Quand on débute, c'est souvent le point de départ le plus calme, parce qu'on voit mieux ce que l'instruction fait réellement.
+Cette approche s'appelle le **zero-shot prompting** : vous demandez au modèle d'accomplir une tâche avec des instructions et une entrée, sans exemple résolu. « Zero-shot » ne veut pas dire « sans contexte ». Vous fournissez tout de même le ticket et les règles nécessaires. Les [stratégies de prompting de Google](https://ai.google.dev/gemini-api/docs/prompting-strategies) distinguent cette approche du prompting avec exemples.
 
-### Pourquoi le zero-shot est le point de départ
-
-Pour des tâches courantes comme résumer, extraire des champs, réécrire un ton ou classer un sentiment évident, une instruction claire suffit souvent déjà. [OpenAI](https://developers.openai.com/api/docs/guides/prompt-engineering) explique que les modèles GPT profitent d'instructions explicites sur la manière d'accomplir une tâche, donc je préfère travailler d'abord la clarté avant de collectionner des exemples.
-
-Le piège est simple : zero-shot ne veut **pas** dire zéro contexte. La [vue d'ensemble Anthropic](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview) recommande de définir les critères de réussite avant d'ajuster les prompts, et ce conseil évite beaucoup de frustration aux débutants. Si vous ne dites pas pour qui la réponse est écrite, quoi inclure et quelle forme la sortie doit prendre, le modèle remplit les blancs tout seul.
-
-### À quoi ressemble un bon prompt zero-shot
-
-Un **label**, c'est simplement le nom court de la catégorie attendue, comme `positif` ou `négatif`. J'aime le zero-shot parce qu'il reste lisible. Vous pouvez le montrer à un collègue et reconnaître encore une consigne normale, pas un tas d'astuces de prompting.
-
-Avant que le modèle respecte un format, il faut nommer ce format avec des mots simples.
+## Essayez sans exemple
 
 ```text
-Classe le sentiment de ce message client comme positif, neutre ou négatif.
-Réponds avec un seul label.
+Classe ce ticket de support comme Bug, Facturation, Question ou Satisfaction.
+Bug = une fonction du produit ne marche pas ; Facturation = un problème de
+paiement ; Question = une demande d'information sans problème signalé ;
+Satisfaction = un avis positif sans demande ni problème.
+Si une panne du produit est signalée, choisis Bug même si le message
+contient aussi un compliment. N'invente aucun fait absent du ticket.
+Réponds avec un seul label : Bug, Facturation, Question ou Satisfaction.
 
-Message :
-"Le nouveau dashboard est plus simple à utiliser, mais les exports échouent encore une fois sur deux."
+Ticket : « Le tableau de bord est clair, mais l'export de mes factures affiche une erreur. »
 ```
 
-Cela fonctionne parce que la tâche est étroite, les labels autorisés sont explicites et le format de sortie est contraint. La [recherche sur les stratégies de prompting](https://arxiv.org/abs/2102.07350) montre que des définitions claires de tâches améliorent la fiabilité des modèles, et ce prompt le fait exactement.
+La réponse attendue et vérifiable est `Bug` : le ticket signale qu'une fonction du produit ne marche pas. Le prompt ne contient aucune paire de démonstration. Les instructions définissent le sens des labels et le dernier ticket est l'entrée à classer. Distinguer ces rôles permet de vérifier plus facilement si un exemple ajouté par la suite est réellement utile.
 
-### Quand le zero-shot commence à vaciller
+Le zero-shot est un bon premier essai si la tâche et les catégories sont familières et peuvent être décrites simplement. Il est aussi plus facile à analyser : en cas d'erreur, vous pouvez corriger une règle ou ajouter du contexte sans vous demander si un exemple a introduit un motif non souhaité. Le [guide d'OpenAI](https://developers.openai.com/api/docs/guides/prompt-engineering) recommande des instructions explicites et des contraintes claires.
 
-Le zero-shot devient fragile quand la tâche dépend d'un style subtil, de labels maison ou de cas limites, c'est-à-dire des cas gênants qui tombent près de la frontière entre deux réponses. « Classe ce ticket en P1, P2 ou P3 » a l'air simple jusqu'au moment où vous remarquez que chaque équipe définit ces labels un peu à sa façon.
+## Vérifiez la frontière, pas seulement le cas facile
 
-J'ai une position très nette là-dessus : n'étirez pas le zero-shot quand il commence à rater le même motif. Et ensuite : passez au one-shot prompting si un seul exemple propre suffirait à fixer le format, puis au few-shot prompting, où l'on fournit quelques exemples, si le modèle rate deux fois le même type de cas limite.
+Avant d'ajouter un exemple, essayez un autre ticket dont vous connaissez la réponse. Par exemple, « L'offre de base comprend-elle le SSO ? » devrait produire `Question`, pas un paragraphe ni une réponse inventée sur l'offre. Une demande d'information n'est pas un défaut signalé. Si le modèle adopte un autre format, précisez la consigne de sortie. Si votre équipe définit les catégories autrement, indiquez ces définitions au lieu de supposer qu'une démonstration les expliquera.
+
+Le zero-shot peut suffire pour une tâche claire et répétée. Il devient moins fiable quand un label propre à l'équipe ou une frontière subtile sont difficiles à expliquer. Rendez d'abord la règle de décision explicite. Si elle est claire, mais que le motif ou le format attendu ne passe toujours pas, essayez un exemple résolu. Pour les cas limites récurrents, plusieurs exemples variés peuvent être plus instructifs que des reformulations répétées. Testez chaque version sur de nouveaux messages : un prompt qui fonctionne sur un cas ne prouve pas qu'il classera tous les tickets correctement.
+
+## À retenir
+
+- Le zero-shot utilise des instructions et une entrée, sans exemple résolu.
+- « Sans exemple » ne veut pas dire « sans contexte » : définissez les labels et la sortie.
+- Vérifiez un nouveau cas connu avant de décider s'il faut ajouter des exemples.

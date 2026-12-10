@@ -1,59 +1,30 @@
+Dense search understands a paraphrase but may miss an exact sign-in error code such as `AUTH-17` in a synthetic support ticket. In this lesson, you will add keyword retrieval only when evaluation shows an exact-match gap that vector search and source cleanup do not explain.
 
-Semantic search feels smart until a user pastes `ERR-8492`, a contract clause, or an internal SKU. Then the dense retriever that looked great in demos misses the only chunk that matters, and plain keyword search suddenly looks like the adult in the room.
+## Diagnose before combining signals
 
-I would not reach for hybrid search on day one. First I check whether chunking, metadata, or missing aliases already explain the misses. I add hybrid only when the failures are clearly exact-match problems: identifiers, rare acronyms, and wording where [BM25](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-similarity.html) should dominate while dense retrieval still handles paraphrases.
+First inspect the failed query, the dated guide, its cleaned text, metadata filters, and aliases. A missing code in the indexed passage cannot be recovered by changing the ranking method. If the code exists but dense search still misses it, lexical retrieval can complement semantic similarity: BM25 is useful for identifiers, rare terms, and exact wording, while dense search can match a paraphrase. See [BM25 similarity](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-similarity.html), [Pinecone hybrid search](https://docs.pinecone.io/guides/search/hybrid-search), and [Weaviate hybrid search](https://docs.weaviate.io/weaviate/search/hybrid).
 
-Once that pattern is real, I want a backend that already exposes both signals. [Pinecone hybrid](https://docs.pinecone.io/guides/search/hybrid-search) combines dense and lexical search, and [Weaviate hybrid](https://docs.weaviate.io/weaviate/search/hybrid) combines vector search with BM25F. I still avoid weighted score merging as my default, because score ranges drift across systems and Pinecone explicitly warns that dense and sparse values are not normalized in the same range. My first choice is [RRF](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html), because it merges rank positions without pretending the raw scores are comparable.
-
-Before I touch the implementation, I want the trade-off table visible:
-
-| Method              | Strengths                                                | Weaknesses                                              | Best For                                                   |
-| ------------------- | -------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
-| BM25                | Excellent on exact terms, identifiers, clauses, acronyms | Misses paraphrases and semantic similarity              | Error codes, SKUs, legal clauses, rare jargon              |
-| Dense vector search | Strong on paraphrases and conceptual similarity          | Weak on exact-match needles and opaque identifiers      | Natural-language questions, fuzzy phrasing                 |
-| Hybrid              | Covers both lexical and semantic misses in one pipeline  | More moving parts, harder scoring, easier latency creep | Mixed corpora where both exact match and paraphrase matter |
-
-This is the shape I would ship first, before adding rerankers or more knobs:
-
-```ts
-type HybridSearchArgs = {
-  query: string;
-  tenantId: string;
-  limit?: number;
-};
-
-async function hybridSearch({ query, tenantId, limit = 8 }: HybridSearchArgs) {
-  const candidateCount = 20; // small pool keeps latency and rerank cost under control
-
-  const [denseHits, sparseHits] = await Promise.all([
-    vectorStore.search(query, {
-      topK: candidateCount, // semantic recall for paraphrases
-      filter: { tenantId }, // enforce access scope before fusion
-    }),
-    keywordStore.search(query, {
-      topK: candidateCount, // exact-match recall for codes and acronyms
-      filter: { tenantId }, // apply the same boundary on both retrievers
-    }),
-  ]);
-
-  const merged = reciprocalRankFusion([{ hits: denseHits }, { hits: sparseHits }], { rankConstant: 60 });
-
-  return merged.slice(0, limit);
-}
-```
-
-And if someone on the team still thinks “hybrid” means “average two numbers,” this is the flow I put on the whiteboard:
+Apply the same locale, product, date, and access filters to both retrieval branches before combining results. Do not send an internal passage into fusion and expect a later step to make that safe. Dense and lexical scores often use different scales, so averaging raw scores implies comparability they may not have. Reciprocal rank fusion (RRF) instead combines rank positions: for each candidate, add a contribution based on its position in each list, using a rank constant consistently chosen for the implementation. This avoids direct score-scale comparisons, but it does not guarantee that the merged list is correct. Keep source identity to merge duplicate appearances of the same chunk.
+The [RRF reference](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html) describes rank fusion. Apply access conditions with the [Pinecone metadata filters](https://docs.pinecone.io/guides/search/filter-by-metadata) or [Weaviate filters](https://docs.weaviate.io/weaviate/search/filters) supported by your chosen store.
 
 ```mermaid
 flowchart LR
-  A[Query] --> B[BM25 scores]
-  A --> C[Dense scores]
-  B --> D[RRF or weighted fusion]
+  A[Support query] --> B[Dense retrieval]
+  A --> C[BM25 retrieval]
+  B --> D[RRF rank fusion]
   C --> D
-  D --> E[Rerank]
-  E --> F[Final results]
+  D --> E[Candidate list]
+  E --> F[Optional reranking]
 ```
+This flow keeps candidate generation and later reranking as distinct stages.
 
-Keep the candidate pool tight. The moment you push both retrievers to `topK=100`, you pay for it in latency, reranker spend, and debugging time. I also treat query-time filtering as non-negotiable: [Pinecone filters](https://docs.pinecone.io/guides/search/filter-by-metadata) and [Weaviate filters](https://docs.weaviate.io/weaviate/search/filters) both let you enforce tenant or access boundaries before results are fused, which is safer than filtering after the fact.
+## Evaluate the exact-match gap
 
-My rule is blunt: stay vector-only until exact-match misses show up repeatedly in eval logs, then add hybrid with RRF and a small candidate pool. If hybrid only looks good after lots of weighting tricks, your retrieval stack is asking for better chunking, metadata, or synonym handling instead.
+Use read-only synthetic tickets for two query types: one that asks naturally about a sign-in procedure and one that includes a known code from the dated guide. Compare dense-only results with the fused candidates. Check whether each expected source passage enters the candidate list, whether the same access filter applies to both branches, and whether fusion avoids crowding the list with duplicate chunks. Do not claim an improvement from one example; use a small representative set and inspect misses as well as successes.
+
+Choose candidate counts and any RRF settings from observed recall, latency, and downstream context budget, rather than copying a fixed `topK`. A broader list can help expose relevant passages but costs time and may increase later reranking work. If the correct guide never appears in either branch, repair extraction, indexing, metadata, or query aliases first. If it appears but falls too low, consider fusion or the separate reranking stage. Preserve filters before fusion, deduplicate by chunk identity rather than similar-looking text alone, and keep the final list small enough to review. A human confirms consequential changes; the retrieval result is evidence, not authorization.
+
+## Key takeaways
+- Add keyword retrieval for demonstrated exact-match misses, not by default.
+- Apply equivalent access filters before fusion and combine ranks rather than incomparable raw scores.
+- Tune candidate depth from evaluation; fusion cannot retrieve content absent from both branches.

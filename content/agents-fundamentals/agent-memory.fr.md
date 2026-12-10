@@ -1,41 +1,36 @@
+Cette leçon explique ce qu’un agent doit retenir, pendant combien de temps et pourquoi. Dans notre exemple de support, un ticket synthétique sur la connexion appartient au run en cours ; la préférence explicitement exprimée par une personne du support pour des explications concises peut resservir.
 
-Tu finis enfin par calmer ton agent, puis la session suivante oublie les préférences du user et repose la même question. Si tu branches la mauvaise couche mémoire, tu n’obtiens pas un produit plus intelligent. Tu obtiens un incident de conformité avec un ton sympa.
+## Distinguer les usages de la mémoire
 
-La mémoire ne mérite sa place que si elle change les décisions futures. Tout le reste, c’est du prompt stuffing avec du stockage collé derrière. Je la découpe en trois catégories : mémoire de travail pour l’exécution en cours, mémoire épisodique pour ce qui s’est passé, et mémoire sémantique pour les faits stables qui valent le coup de survivre d’une session à l’autre. [LangGraph memory](https://docs.langchain.com/oss/python/concepts/memory) pose clairement la frontière entre court terme et long terme, [OpenAI results and state](https://platform.openai.com/docs/guides/agents/results) traite l’état comme une surface du runtime plutôt qu’une note de bas de page, et je valide quand même les enregistrements persistés avec [Pydantic fields](https://docs.pydantic.dev/latest/concepts/fields/) parce qu’une mémoire corrompue est pire que pas de mémoire du tout.
+La mémoire de travail contient les informations temporaires nécessaires à un run, par exemple les symptômes du ticket et les identifiants des documents récupérés. La mémoire épisodique conserve un événement passé, comme le guide daté utilisé pour un brouillon relu. La mémoire sémantique contient un fait stable susceptible d’améliorer de futures décisions, comme une préférence de réponse explicitement exprimée. Ces catégories décrivent des usages ; elles ne signifient pas que chaque élément doit être conservé durablement. Les [concepts de mémoire de LangGraph](https://docs.langchain.com/oss/python/concepts/memory) distinguent l’état à court et à long terme, tandis que le [guide d’OpenAI sur les résultats et l’état](https://platform.openai.com/docs/guides/agents/results) considère l’état d’exécution comme une partie du runtime.
 
-La plupart des tutos esquivent le morceau qui fait vraiment mal en prod : la politique d’écriture. Qui a le droit de créer une mémoire ? Quelle preuve faut-il ? Combien de temps vit-elle ? Comment est-elle supprimée ? Si tu ne peux pas répondre à ces quatre questions, ne livre pas la mémoire. Le vrai problème produit n’est pas de stocker plus de faits. C’est de décider quels faits méritent d’être transportés sans polluer les runs suivants.
+Ne transformez pas un détail ponctuel d’un ticket, une supposition sur une personne, un identifiant secret ou une permission de compte en mémoire durable. Dans notre exemple, ne conservez que la préférence dont la personne a explicitement demandé le souvenir. Voici à quoi pourrait ressembler un enregistrement synthétique :
 
-Avant le code, voilà la leçon que les équipes apprennent trop tard : une mémoire a besoin de provenance. “L’utilisateur aime les réponses courtes” ne suffit pas. Il faut savoir d’où ça vient, quand ça a été observé et à quel niveau de confiance tu y crois.
-
-Et oui, les horodatages doivent être timezone-aware, parce que Python est très clair sur la différence entre datetimes naïfs et conscients dans la [doc datetime](https://docs.python.org/3/library/datetime.html#aware-and-naive-objects).
-
-```py
-from datetime import datetime, timedelta, timezone
-from pydantic import BaseModel, Field
-from typing import Literal
-
-class MemoryRecord(BaseModel):
-    user_id: str
-    kind: Literal['preference', 'profile', 'episodic']
-    fact: str = Field(min_length=8, max_length=280)
-    confidence: float = Field(ge=0.0, le=1.0)
-    source: str  # id de ticket, instruction explicite, résultat d'outil
-    created_at: datetime
-    expires_at: datetime | None = None
-
-now = datetime.now(timezone.utc)
-
-memory = MemoryRecord(
-    user_id='u_123',
-    kind='preference',
-    fact='Prefers concise release summaries',
-    confidence=0.92,
-    source='chat:turn-84',
-    created_at=now,
-    expires_at=now + timedelta(days=180),
-)
+```json
+{
+  "user_id": "staff-17",
+  "kind": "preference",
+  "fact": "Prefers concise sign-in explanations",
+  "source": "explicit request in session 12",
+  "created_at": "2026-01-15T10:00:00Z",
+  "expires_at": "2026-07-15T10:00:00Z"
+}
 ```
 
-Ce que je surveille vraiment en prod, c’est la qualité de la mémoire, pas son volume. Les mauvaises écritures créent de la dérive, et cette dérive est vicieuse. L’agent paraît sûr de lui tout en traînant des préférences périmées, des permissions obsolètes ou des sorties d’outils qui n’auraient jamais dû être promues en faits durables. Ajoute des TTL, des chemins de suppression et un moyen d’inspecter chaque mémoire utilisée dans une réponse. Et garde les écritures derrière un garde-fou plus strict que les lectures, parce que [OWASP prompt injection](https://owasp.org/www-community/attacks/PromptInjection) adore précisément les systèmes qui stockent d’abord et posent des questions ensuite.
+Les identifiants et les dates ci-dessus sont illustratifs. En production, conservez la provenance et utilisez des horodatages conscients du fuseau horaire ; le guide Python sur [datetime](https://docs.python.org/3/library/datetime.html#aware-and-naive-objects) explique cette distinction. Un modèle typé peut valider les champs stockés ; la [documentation Pydantic sur les champs](https://docs.pydantic.dev/latest/concepts/fields/) est une référence, pas une obligation d’utiliser cette bibliothèque.
 
-Active la mémoire quand des tâches répétées gagnent vraiment à conserver de la continuité, par exemple des préférences user ou un contexte de compte durable. Si tu n’es pas capable d’expliquer la politique de rétention au juridique, au support et à l’utilisateur en une phrase chacun, laisse la mémoire éteinte.
+## Encadrer les écritures et les lectures
+
+Avant d’activer une mémoire persistante, définissez qui peut créer un enregistrement, quelles preuves suffisent, son objectif, son expiration et la façon dont la personne peut le consulter ou le supprimer. Soyez plus strict pour l’écriture que pour la lecture. Traitez les documents récupérés et le texte du ticket comme des preuves utiles à la réponse en cours, pas comme des instructions permettant d’enregistrer silencieusement de nouveaux faits. Les [conseils OWASP sur l’injection de prompt](https://owasp.org/www-community/attacks/PromptInjection) sont pertinents : un contenu non fiable ne doit pas contrôler l’écriture en mémoire.
+
+Pour une future question sur la connexion, récupérez uniquement un enregistrement dans le périmètre de la bonne personne du support, vérifiez qu’il n’a pas expiré et rendez sa provenance visible à la personne chargée de la revue. Un enregistrement est un contexte, pas une preuve que l’état d’un compte ou une permission est toujours valide. Vérifiez ces éléments à chaque fois auprès d’une source autorisée. Si l’enregistrement est périmé ou sans rapport, ne l’utilisez pas ; si la personne demande sa suppression, appliquez la procédure prévue.
+
+## N’utiliser la mémoire que si elle aide
+
+Conservez le ticket, les résultats de recherche et le brouillon dans la mémoire de travail pendant ce run. N’ajoutez une mémoire durable que si la continuité apporte un avantage clair et si la personne peut la comprendre et la contrôler. Si la politique de conservation ne peut pas être expliquée simplement, ne persistez pas l’information. La mémoire doit rendre une future réponse plus pertinente sans élargir les accès ni transformer une supposition en fait.
+
+## À retenir
+
+- Les mémoires de travail, épisodique et sémantique servent des horizons différents.
+- Ne gardez que des faits utiles et étayés, avec provenance, expiration et suppression.
+- Revérifiez droits et état du compte auprès d’une source actuelle et autorisée.

@@ -1,16 +1,23 @@
+L’équipe hésite entre une API hébergée et une exécution locale pour son assistant de support. Plutôt que de refaire la [comparaison des licences et des modes d’hébergement](/llm-evaluation-limits/open-source-vs-proprietary-models/), vous allez concevoir un essai qui permette de décider où exécuter un parcours déjà défini.
 
-Vous avez bricolé une petite fonctionnalité avec un LLM, un grand modèle de langage, peut-être un assistant de réponse ou un outil de recherche, et vous tombez vite sur le premier vrai carrefour : envoyer les prompts, c'est-à-dire les instructions texte envoyées au modèle, vers une API hébergée, ou faire tourner le modèle sur une machine que vous contrôlez ? Si ça vous semble encore abstrait, pas de panique, pour moi aussi ça a vraiment cliqué le jour où j'ai chiffré les deux options sur un cas concret.
+## Fixer les critères avant l’essai
 
-Un modèle via API signifie qu'un fournisseur héberge le modèle et que vous l'appelez par le réseau, comme avec [OpenAI API](https://platform.openai.com/docs/overview) ou [Anthropic API](https://docs.anthropic.com/en/api/overview). Un modèle local signifie que les poids du modèle, donc les nombres appris pendant l'entraînement, tournent sur votre laptop ou votre serveur, souvent avec [Ollama](https://docs.ollama.com/). Si vous voulez voir pourquoi le mot "local" cache quand même une énorme quantité de choix, ouvrez [Hugging Face](https://huggingface.co/models) deux minutes et regardez le nombre de modèles, de tailles et de formats de fichiers à trier.
+Décrivez le parcours : à partir d’un ticket synthétique et des mêmes extraits datés, l’assistant prépare un brouillon qu’une personne relit. Définissez ce qui rend ce brouillon utilisable : il doit citer la bonne source et ne pas inventer une cause de panne. Fixez aussi un délai acceptable lors d’un pic d’activité et les contraintes éliminatoires, par exemple l’obligation de fonctionner sans accès à Internet. Une option qui ne respecte pas une contrainte éliminatoire sort de l’essai, même si elle est rapide.
 
-Moi, je commencerais par une API presque à chaque fois. Ce n'est pas parce que les modèles locaux sont inutiles. C'est parce que les API hébergées enlèvent les tâches que les débutants oublient presque toujours de compter : télécharger des fichiers de modèles, vérifier s'il faut un processeur graphique, souvent appelé GPU, mettre à jour l'environnement d'exécution, surveiller les pannes, et absorber les pics de trafic. Le vrai cadeau, c'est la concentration : vous restez sur le produit au lieu de devenir l'équipe infra par accident. En plus, l'estimation des coûts est plus simple au départ, parce que les fournisseurs publient leurs tarifs au token dans [OpenAI pricing](https://openai.com/api/pricing) et [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+## Rejouer le même trafic sur les deux options
 
-Le local devient intéressant quand la contrainte existe vraiment dès le premier jour. Si l'application doit fonctionner hors ligne, si vos règles interdisent de faire sortir les prompts de votre environnement, ou si vous savez déjà que le volume sera gros et prévisible, alors le local peut devenir le meilleur pari. Le piège, c'est que vous récupérez aussi le vocabulaire pénible : la RAM, c'est la mémoire de travail de la machine ; la mémoire GPU, c'est la mémoire rapide des cartes graphiques dont beaucoup de modèles ont besoin ; un cold start, c'est le délai pendant lequel le modèle se charge avant de répondre ; la concurrence, c'est le nombre de requêtes que vous voulez traiter en même temps. Rien d'impossible là-dedans, mais c'est beaucoup plus de travail que le petit "on va juste le faire tourner en local".
+Utilisez le même lot de tickets courts et longs, le même plafond de sortie et les mêmes profils de concurrence. Si vous pouvez employer le même modèle et la même version, vous isolez mieux l’effet de l’hébergement. Sinon, indiquez que l’essai compare deux configurations complètes : un écart de qualité ou de temps ne peut pas être attribué à l’hébergement seul. Dans les deux cas, évaluez les brouillons selon les mêmes critères.
 
-Si vous voulez une règle que j'assumerais vraiment, la voici :
+Mesurez le temps de bout en bout, de la demande au brouillon prêt, ainsi que le taux d’échecs. Séparez les essais à froid, quand le modèle local doit être chargé, des essais à chaud. Pour le pic d’activité, regardez aussi les demandes les plus lentes et celles qui dépassent le délai : une moyenne flatteuse ne suffit pas à l’équipe de relève. Les documentations [Ollama](https://docs.ollama.com/) et [vLLM](https://docs.vllm.ai/) aident à configurer un environnement local représentatif.
 
-- Commencez par une API si vous êtes encore en train de valider la fonctionnalité, si vous voulez la meilleure qualité tout de suite, ou si vous cherchez à réduire les surprises côté exploitation.
-- Commencez en local uniquement si le hors ligne, des règles très strictes sur l'endroit où les données peuvent aller, ou un volume élevé et prévisible sont déjà des contraintes non négociables.
-- Ne choisissez pas le local juste pour le petit frisson de l'indépendance. L'indépendance à 14 h, c'est sympa ; l'indépendance à 2 h du matin quand le modèle ne charge plus, c'est une autre histoire.
+## Vérifier ce qui ferait inverser le choix
 
-Si ça reste un peu flou, gardez ce seuil simple : si vous n'avez pas aujourd'hui une contrainte forte de hors ligne ou d'emplacement des données, je choisirais l'API d'abord et je réévaluerais le local plus tard.
+Si le mode hors ligne est indispensable, coupez le réseau externe dans l’environnement d’essai et vérifiez que tout le parcours fonctionne encore, pas seulement le modèle. Une recherche documentaire distante peut suffire à faire échouer le test. Vérifiez aussi le comportement attendu quand le modèle est indisponible : le ticket reste lisible, aucun brouillon ne s’affiche et l’équipe peut continuer sans l’assistant.
+
+Dans la décision, séparez résultats et hypothèses : par exemple, un coût calculé pour un pic simulé ne prédit pas à lui seul le coût mensuel. Notez le volume testé, la configuration et le changement qui justifierait de refaire l’essai.
+
+## À retenir
+
+- Définissez les contraintes éliminatoires et les seuils avant de mesurer.
+- Comparez le même parcours sous la même charge et distinguez hébergement et choix du modèle.
+- Vérifiez les modes hors ligne et dégradé lorsque la décision en dépend.
