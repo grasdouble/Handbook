@@ -178,7 +178,9 @@ test('shows all AI and LLM paths in a responsive grid without JavaScript', async
   }
 });
 
-test('separates the introductory and deeper LLM courses in both languages', async ({ page }) => {
+test('lists the deeper LLM lessons in order, including the shared agent lesson', async ({
+  page,
+}) => {
   const pathId = 'llm-fundamentals';
   const deeperLessons = [
     'generative-ai-definition-and-use-cases',
@@ -186,6 +188,8 @@ test('separates the introductory and deeper LLM courses in both languages', asyn
     'tokenization',
     'embeddings',
   ].map((guideId) => contextualLessonUrl(pathId, { catalogId: pathId, guideId }));
+  const agentLesson = contextualLessonUrl(pathId, introLessons[6]);
+  deeperLessons.push(agentLesson);
 
   for (const [prefix, title, lessonsLabel, prerequisitesLabel] of [
     ['', 'Approfondir les LLM', 'Leçons du parcours', 'Prérequis conseillés'],
@@ -198,6 +202,11 @@ test('separates the introductory and deeper LLM courses in both languages', asyn
     expect(
       await lessons.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
     ).toEqual(deeperLessons.map((url) => prefix + url));
+
+    await lessons.last().click();
+    await expect(page).toHaveURL(prefix + agentLesson);
+    await expect(page.getByText(/^(Leçon 5 sur 5|Lesson 5 of 5)$/)).toBeVisible();
+    await page.goto(`${prefix}/${pathId}/`);
 
     await lessons.nth(2).click();
     const prerequisites = page.getByRole('region', { name: prerequisitesLabel });
@@ -469,6 +478,8 @@ test('introduces agents before the technical path in both languages', async ({ p
     const prerequisites = page.getByRole('region', { name: prerequisitesLabel });
     await prerequisites.getByRole('link').click();
     await expect(page).toHaveURL(`${prefix}/${catalogId}/${guideId}/`);
+    const deeperLesson = contextualLessonUrl('llm-fundamentals', lesson);
+    await expect(page.locator(`a[href="${prefix}${deeperLesson}"]`)).toBeVisible();
     await page.locator(`a[href="${prefix}${introLesson}"]`).click();
     await expect(page).toHaveURL(prefix + introLesson);
     await expect(page.getByText(/^(Leçon 7 sur 7|Lesson 7 of 7)$/)).toBeVisible();

@@ -73,7 +73,8 @@
       "llm-fundamentals/generative-ai-definition-and-use-cases",
       "llm-fundamentals/different-types-of-ai-models",
       "llm-fundamentals/tokenization",
-      "llm-fundamentals/embeddings"
+      "llm-fundamentals/embeddings",
+      "agents-fundamentals/what-is-an-ai-agent"
     ],
     "agents-fundamentals": [
       "agents-fundamentals/function-calling",

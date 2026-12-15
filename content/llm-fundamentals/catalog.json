@@ -4,8 +4,8 @@
     "en": "Explore LLMs in depth"
   },
   "description": {
-    "fr": "Après l’introduction, distinguez les usages de l’IA générative et les types de modèles, puis découvrez comment le texte est découpé et représenté.",
-    "en": "After the introduction, distinguish generative AI use cases and model types, then see how text is split and represented."
+    "fr": "Distinguez les usages de l’IA générative et les types de modèles, découvrez comment le texte est découpé et représenté, puis voyez ce qui distingue un agent IA d’un simple modèle.",
+    "en": "Explore generative AI use cases and model types, see how text is split and represented, and learn what makes an AI agent different from a model."
   },
   "guides": [
     {
